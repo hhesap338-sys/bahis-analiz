@@ -1,0 +1,38 @@
+name: Haftalik Otomatik Model Kalibrasyonu
+
+on:
+  schedule:
+    # Her Pazartesi sabah 06:00 UTC (TSI 09:00) calisir
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  kalibrasyon:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Depoyu indir
+        uses: actions/checkout@v4
+
+      - name: Python kur
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Kutuphaneleri yukle
+        run: |
+          pip install --upgrade pip
+          pip install numpy pandas scipy requests
+
+      - name: Modeli yeniden kalibre et
+        run: python optimize.py
+
+      - name: Yeni model_params.json dosyasini kaydet
+        run: |
+          git config --global user.name "Auto-ML Calibration Bot"
+          git config --global user.email "bot@users.noreply.github.com"
+          git add model_params.json
+          git diff --quiet && git diff --staged --quiet || git commit -m "Otomatik haftalik model kalibrasyonu"
+          git push
