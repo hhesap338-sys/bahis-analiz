@@ -12,7 +12,7 @@ from scipy.stats import poisson
 # SAYFA AYARLARI
 # ==========================================================
 st.set_page_config(
-    page_title="QuantBet Pro | Value Bet & UEFA Analiz Terminali",
+    page_title="QuantBet Pro v2.2 | Value Bet & UEFA Analiz Terminali",
     page_icon="⚽",
     layout="wide",
     initial_sidebar_state="expanded",
@@ -23,7 +23,6 @@ st.set_page_config(
 # ==========================================================
 CUSTOM_CSS = """
 <style>
-/* Ana Arka Plan ve Yazı Tipi */
 .stApp {
     background: radial-gradient(circle at top right, #111c33 0%, #090e1a 55%, #060911 100%);
     color: #e2e8f0;
@@ -89,32 +88,58 @@ CUSTOM_CSS = """
     background: rgba(59, 130, 246, 0.14);
     color: #60a5fa;
 }
+.pill-warn {
+    border-color: #f97316;
+    background: rgba(249, 115, 22, 0.16);
+    color: #fdba74;
+}
 
 /* KPI Özet Kartları */
 .kpi-card {
     background: #0f172a;
     border: 1px solid #1e293b;
     border-radius: 14px;
-    padding: 16px 18px;
+    padding: 15px 17px;
     text-align: left;
     box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
 }
 .kpi-label {
-    font-size: 0.78rem;
+    font-size: 0.76rem;
     text-transform: uppercase;
     letter-spacing: 0.6px;
     color: #94a3b8;
     font-weight: 600;
 }
 .kpi-val {
-    font-size: 1.65rem;
+    font-size: 1.55rem;
     font-weight: 800;
     color: #f8fafc;
     margin-top: 4px;
 }
+.kpi-sub {
+    font-size: 0.76rem;
+    color: #94a3b8;
+    margin-top: 2px;
+}
 .kpi-val-green {
     color: #34d399;
 }
+
+/* Form Rozetleri (G-B-M) */
+.form-badge {
+    display: inline-block;
+    width: 20px;
+    height: 20px;
+    line-height: 20px;
+    text-align: center;
+    border-radius: 5px;
+    font-size: 0.72rem;
+    font-weight: 800;
+    margin-right: 3px;
+}
+.f-g { background: rgba(16, 185, 129, 0.22); color: #34d399; border: 1px solid #10b981; }
+.f-b { background: rgba(148, 163, 184, 0.22); color: #cbd5e1; border: 1px solid #64748b; }
+.f-m { background: rgba(239, 68, 68, 0.22); color: #f87171; border: 1px solid #ef4444; }
 
 /* Value Bet (OYNA) Maç Kartı */
 .bet-card {
@@ -133,9 +158,11 @@ CUSTOM_CSS = """
     display: flex;
     justify-content: space-between;
     align-items: center;
-    margin-bottom: 10px;
+    margin-bottom: 8px;
     font-size: 0.78rem;
     color: #94a3b8;
+    flex-wrap: wrap;
+    gap: 6px;
 }
 .bet-league {
     font-weight: 700;
@@ -153,7 +180,18 @@ CUSTOM_CSS = """
     flex-wrap: wrap;
     font-size: 0.8rem;
     color: #94a3b8;
-    margin-bottom: 10px;
+    margin-bottom: 8px;
+}
+.score-chip {
+    display: inline-block;
+    background: rgba(59, 130, 246, 0.14);
+    border: 1px solid rgba(59, 130, 246, 0.35);
+    color: #93c5fd;
+    padding: 2px 8px;
+    border-radius: 6px;
+    font-size: 0.74rem;
+    font-weight: 700;
+    margin-right: 5px;
 }
 .prob-bar-wrap {
     display: flex;
@@ -162,6 +200,7 @@ CUSTOM_CSS = """
     overflow: hidden;
     background: #1e293b;
     margin-bottom: 6px;
+    margin-top: 8px;
 }
 .prob-1 { background: #3b82f6; }
 .prob-x { background: #64748b; }
@@ -171,7 +210,7 @@ CUSTOM_CSS = """
     justify-content: space-between;
     font-size: 0.74rem;
     color: #94a3b8;
-    margin-bottom: 12px;
+    margin-bottom: 10px;
 }
 .bet-action {
     display: flex;
@@ -214,7 +253,7 @@ CUSTOM_CSS = """
     color: #ffffff !important;
 }
 
-/* Manuel Karar Kutuları */
+/* Manuel Karar & Piyasa Kutuları */
 .decision-play {
     background: linear-gradient(135deg, rgba(16, 185, 129, 0.18), rgba(6, 78, 59, 0.35));
     border: 1px solid #10b981;
@@ -228,6 +267,13 @@ CUSTOM_CSS = """
     border-radius: 14px;
     padding: 18px 20px;
     margin-top: 14px;
+}
+.market-box {
+    background: #0f172a;
+    border: 1px solid #1e293b;
+    border-radius: 12px;
+    padding: 14px 16px;
+    margin-top: 12px;
 }
 </style>
 """
@@ -307,7 +353,6 @@ UEFA_KUPALARI = {
 
 TUM_ORGANIZASYONLAR = {**ONAYLI_LIGLER, **UEFA_KUPALARI}
 
-# UEFA maçlarında takım güçlerini besleyen ek Avrupa yerel ligleri
 UEFA_REFERANS_LIGLERI = {
     "SP1": "La Liga",
     "F1": "Ligue 1",
@@ -323,7 +368,6 @@ TUM_VERI_LIGLERI = {
     **UEFA_REFERANS_LIGLERI,
 }
 
-# Farklı liglerden gelen takımları UEFA'da dengelemek için lig kalite çarpanı
 LIG_KALITE_CARPANI = {
     "E0": 1.12,
     "SP1": 1.08,
@@ -439,37 +483,41 @@ TAKIM_ESLEME = {
     "PAOK": "PAOK",
     "Panathinaikos": "Panathinaikos",
     "AEK Athens": "AEK",
+    "AEK": "AEK",
 }
 
 
 # ==========================================================
-# PARALEL VERİ ÇEKME & MODEL HAZIRLAMA
+# PARALEL VERİ ÇEKME & FORM HESAPLAMA
 # ==========================================================
 def _tek_lig_indir(lig_kodu):
     veri_listesi = []
+    gerekli = [
+        "Date", "HomeTeam", "AwayTeam", "FTHG", "FTAG",
+        "HS", "AS", "HST", "AST", "HC", "AC",
+        "B365H", "B365D", "B365A", "AvgH", "AvgD", "AvgA",
+        "B365>2.5", "B365<2.5", "Avg>2.5", "Avg<2.5",
+    ]
     for sezon in SEZONLAR:
         url = f"https://www.football-data.co.uk/mmz4281/{sezon}/{lig_kodu}.csv"
         try:
             r = requests.get(url, headers=HEADERS, timeout=10)
             if r.status_code == 200:
-                df_temp = pd.read_csv(io.BytesIO(r.content), encoding="utf-8-sig")
-                df_temp.columns = df_temp.columns.str.strip()
-                df_temp["Sezon"] = sezon
-                gerekli = [
-                    "HS", "AS", "HST", "AST", "HC", "AC",
-                    "B365H", "B365D", "B365A", "AvgH", "AvgD", "AvgA",
-                    "B365>2.5", "B365<2.5", "Avg>2.5", "Avg<2.5",
-                ]
+                df_raw = pd.read_csv(io.BytesIO(r.content), encoding="utf-8-sig")
+                df_raw.columns = df_raw.columns.str.strip()
+                mevcut = [c for c in gerekli if c in df_raw.columns]
+                df_temp = df_raw[mevcut].copy()
                 for col in gerekli:
                     if col not in df_temp.columns:
                         df_temp[col] = np.nan
+                df_temp["Sezon"] = sezon
                 df_temp = df_temp.dropna(subset=["Date", "HomeTeam", "AwayTeam", "FTHG", "FTAG"])
                 veri_listesi.append(df_temp)
         except Exception:
             pass
 
     if not veri_listesi:
-        return lig_kodu, pd.DataFrame(), {}
+        return lig_kodu, pd.DataFrame(), {}, {}
 
     df = pd.concat(veri_listesi, ignore_index=True).copy()
     df["Tarih"] = pd.to_datetime(df["Date"], dayfirst=True, errors="coerce")
@@ -485,25 +533,41 @@ def _tek_lig_indir(lig_kodu):
     df = pd.concat([df, oran_df], axis=1)
 
     son_mac = {}
+    form_kayit = {}
     for row in df.itertuples():
         t = row.Tarih
-        son_mac[row.HomeTeam] = t
-        son_mac[row.AwayTeam] = t
+        ev, dep = row.HomeTeam, row.AwayTeam
+        hg, ag = float(row.FTHG), float(row.FTAG)
+        son_mac[ev] = t
+        son_mac[dep] = t
 
-    return lig_kodu, df, son_mac
+        if hg > ag:
+            ev_s, dep_s = "G", "M"
+        elif hg == ag:
+            ev_s, dep_s = "B", "B"
+        else:
+            ev_s, dep_s = "M", "G"
+
+        form_kayit.setdefault(ev, []).append(ev_s)
+        form_kayit.setdefault(dep, []).append(dep_s)
+
+    son5_form = {k: v[-5:] for k, v in form_kayit.items()}
+    return lig_kodu, df, son_mac, son5_form
 
 
 @st.cache_data(ttl=21600, show_spinner=False)
 def tum_avrupa_verilerini_yukle():
     lig_verileri = {}
     son_mac_haritasi = {}
+    son5_form_haritasi = {}
     with ThreadPoolExecutor(max_workers=8) as ex:
         sonuclar = list(ex.map(_tek_lig_indir, list(TUM_VERI_LIGLERI.keys())))
-    for kod, df_l, sm in sonuclar:
+    for kod, df_l, sm, sf in sonuclar:
         if not df_l.empty:
             lig_verileri[kod] = df_l
             son_mac_haritasi[kod] = sm
-    return lig_verileri, son_mac_haritasi
+            son5_form_haritasi[kod] = sf
+    return lig_verileri, son_mac_haritasi, son5_form_haritasi
 
 
 def lig_katsayilarini_hesapla(df, decay=0.0055, prior_mac=7.0, xg_payi=0.55):
@@ -604,6 +668,8 @@ def fikstur_cek_football_data():
                             "tarih": pd.to_datetime(row["Date"], dayfirst=True, errors="coerce"),
                             "ev": str(row["HomeTeam"]).strip(),
                             "dep": str(row["AwayTeam"]).strip(),
+                            "ev_eslesti": True,
+                            "dep_eslesti": True,
                             "o1": float(o1),
                             "ox": float(ox),
                             "o2": float(o2),
@@ -672,13 +738,15 @@ def fikstur_cek_odds_api(api_key, secili_orglar, lig_takimlari_haritasi, avrupa_
                                         alt_oranlar.append(out.get("price"))
 
                 if h_oranlar and d_oranlar and a_oranlar:
-                    ev_ad, _ = takim_eslestir(ev_raw, havuz)
-                    dep_ad, _ = takim_eslestir(dep_raw, havuz)
+                    ev_ad, ev_ok = takim_eslestir(ev_raw, havuz)
+                    dep_ad, dep_ok = takim_eslestir(dep_raw, havuz)
                     maclar.append({
                         "org": kod,
                         "tarih": tarih,
                         "ev": ev_ad,
                         "dep": dep_ad,
+                        "ev_eslesti": ev_ok,
+                        "dep_eslesti": dep_ok,
                         "o1": float(np.mean(h_oranlar)),
                         "ox": float(np.mean(d_oranlar)),
                         "o2": float(np.mean(a_oranlar)),
@@ -692,9 +760,9 @@ def fikstur_cek_odds_api(api_key, secili_orglar, lig_takimlari_haritasi, avrupa_
 
 
 # ==========================================================
-# TAHMİN VE ÇAPRAZ-LİG UEFA MOTORU
+# GENİŞLETİLMİŞ TAHMİN MOTORU (KG VAR, ÇİFTE ŞANS, TOP-3 SKOR)
 # ==========================================================
-def poisson_dixon_coles(ev_xg, dep_xg, rho, piyasa_payi, o1, ox, o2, oust, oalt):
+def poisson_dixon_coles_genis(ev_xg, dep_xg, rho, piyasa_payi, o1, ox, o2, oust, oalt, okg_var=np.nan, okg_yok=np.nan):
     max_gol = 7
     ev_p = [poisson.pmf(k, ev_xg) for k in range(max_gol)]
     dep_p = [poisson.pmf(k, dep_xg) for k in range(max_gol)]
@@ -710,7 +778,18 @@ def poisson_dixon_coles(ev_xg, dep_xg, rho, piyasa_payi, o1, ox, o2, oust, oalt)
     ms2 = np.sum(np.triu(matris, 1))
     alt25 = sum(matris[r, c] for r in range(max_gol) for c in range(max_gol) if r + c < 3)
     ust25 = 1.0 - alt25
+    kg_var_ham = sum(matris[r, c] for r in range(1, max_gol) for c in range(1, max_gol))
+    kg_yok_ham = 1.0 - kg_var_ham
 
+    # En olası 3 kesin skor
+    skorlar = [
+        (f"{r}-{c}", float(matris[r, c]) * 100.0)
+        for r in range(max_gol)
+        for c in range(max_gol)
+    ]
+    top3_skor = sorted(skorlar, key=lambda x: x[1], reverse=True)[:3]
+
+    # Piyasa Çıpalama (Ham/Sharp büro oranlarından adil olasılık)
     marj_ms = (1 / o1) + (1 / ox) + (1 / o2)
     p1 = (1 - piyasa_payi) * ms1 + piyasa_payi * ((1 / o1) / marj_ms)
     px = (1 - piyasa_payi) * msx + piyasa_payi * ((1 / ox) / marj_ms)
@@ -722,21 +801,57 @@ def poisson_dixon_coles(ev_xg, dep_xg, rho, piyasa_payi, o1, ox, o2, oust, oalt)
         pust = (1 - piyasa_payi) * ust25 + piyasa_payi * ((1 / oust) / marj_au)
         palt = (1 - piyasa_payi) * alt25 + piyasa_payi * ((1 / oalt) / marj_au)
 
-    return p1, px, p2, pust, palt
+    pkg_var, pkg_yok = kg_var_ham, kg_yok_ham
+    if not pd.isna(okg_var) and not pd.isna(okg_yok) and okg_var > 1.0 and okg_yok > 1.0:
+        marj_kg = (1 / okg_var) + (1 / okg_yok)
+        pkg_var = (1 - piyasa_payi) * kg_var_ham + piyasa_payi * ((1 / okg_var) / marj_kg)
+        pkg_yok = (1 - piyasa_payi) * kg_yok_ham + piyasa_payi * ((1 / okg_yok) / marj_kg)
+
+    cs_1x = p1 + px
+    cs_x2 = px + p2
+    cs_12 = p1 + p2
+
+    return {
+        "p1": p1, "px": px, "p2": p2,
+        "pust": pust, "palt": palt,
+        "pkg_var": pkg_var, "pkg_yok": pkg_yok,
+        "cs_1x": cs_1x, "cs_x2": cs_x2, "cs_12": cs_12,
+        "top3_skor": top3_skor,
+    }
+
+
+def iskonto_uygula(oran, iskonto_pct):
+    if pd.isna(oran) or oran <= 1.0:
+        return oran
+    if iskonto_pct <= 0:
+        return oran
+    return max(1.01, oran * (1.0 - iskonto_pct / 100.0))
 
 
 def mac_analiz_motoru(
-    org_kod, ev_takim, dep_takim, tarih, o1, ox, o2, oust, oalt,
-    lig_modelleri, avrupa_takim_indeksi, son_mac_haritasi, kasa
+    org_kod, ev_takim, dep_takim, tarih,
+    o1, ox, o2, oust, oalt,
+    lig_modelleri, avrupa_takim_indeksi, son_mac_haritasi, son5_form_haritasi, kasa,
+    okg_var=np.nan, okg_yok=np.nan,
+    iddaa_iskonto_pct=0.0,
+    ev_eslesti=True, dep_eslesti=True,
+    eksik_veri_engelle=True,
 ):
     ayar = TUM_ORGANIZASYONLAR[org_kod]
     rho = ayar["rho"]
     yorgunluk_katsayi = 0.015
     veri_notu = "Tam Model"
+    eksik_eslesme = not (ev_eslesti and dep_eslesti)
+
+    ev_form = []
+    dep_form = []
 
     if ayar["tip"] == "lig":
         ort_ev, ort_dep, kats = lig_modelleri[org_kod]
         sm = son_mac_haritasi.get(org_kod, {})
+        sf = son5_form_haritasi.get(org_kod, {})
+        ev_form = sf.get(ev_takim, [])
+        dep_form = sf.get(dep_takim, [])
         d_ev = float(np.clip((tarih - sm[ev_takim]).days, 3, 14)) if ev_takim in sm else 7.0
         d_dep = float(np.clip((tarih - sm[dep_takim]).days, 3, 14)) if dep_takim in sm else 7.0
         ev_h, ev_s, _, _ = kats.get(ev_takim, (1.0, 1.0, 1.0, 1.0))
@@ -745,18 +860,22 @@ def mac_analiz_motoru(
         ev_xg = ev_h * dep_s * ort_ev * (1.0 + dinlenme_fark)
         dep_xg = dep_h * ev_s * ort_dep * (1.0 - dinlenme_fark)
         piyasa_payi = ayar["piyasa_payi"]
+        if ev_takim not in kats or dep_takim not in kats:
+            eksik_eslesme = True
+            veri_notu = "⚠️ Eksik Takım Verisi"
     else:
-        # UEFA Çapraz-Lig Modeli
         ev_bilgi = avrupa_takim_indeksi.get(ev_takim)
         dep_bilgi = avrupa_takim_indeksi.get(dep_takim)
 
         d_ev, d_dep = 7.0, 7.0
         if ev_bilgi:
             sm_ev = son_mac_haritasi.get(ev_bilgi["lig"], {})
+            ev_form = son5_form_haritasi.get(ev_bilgi["lig"], {}).get(ev_takim, [])
             if ev_takim in sm_ev:
                 d_ev = float(np.clip((tarih - sm_ev[ev_takim]).days, 3, 14))
         if dep_bilgi:
             sm_dep = son_mac_haritasi.get(dep_bilgi["lig"], {})
+            dep_form = son5_form_haritasi.get(dep_bilgi["lig"], {}).get(dep_takim, [])
             if dep_takim in sm_dep:
                 d_dep = float(np.clip((tarih - sm_dep[dep_takim]).days, 3, 14))
 
@@ -768,7 +887,6 @@ def mac_analiz_motoru(
         kalite_farki = (q_ev / q_dep) ** 0.75
         dinlenme_fark = np.clip((d_ev - d_dep) * yorgunluk_katsayi, -0.05, 0.05)
 
-        # Avrupa kupaları baz gol beklentisi (ev 1.56, deplasman 1.18)
         ev_xg = np.clip(ev_h * dep_s * 1.56 * kalite_farki * (1.0 + dinlenme_fark), 0.35, 3.80)
         dep_xg = np.clip(dep_h * ev_s * 1.18 * (1.0 / kalite_farki) * (1.0 - dinlenme_fark), 0.25, 3.50)
 
@@ -777,41 +895,67 @@ def mac_analiz_motoru(
             veri_notu = f"UEFA Çapraz ({ev_bilgi['lig']} vs {dep_bilgi['lig']})"
         elif ev_bilgi or dep_bilgi:
             piyasa_payi = 0.72
-            veri_notu = "Kısmi Veri (Piyasa %72)"
+            eksik_eslesme = True
+            veri_notu = "⚠️ Kısmi Veri (Piyasa %72)"
         else:
             piyasa_payi = 0.85
-            veri_notu = "Dış Lig (Piyasa %85)"
+            eksik_eslesme = True
+            veri_notu = "⚠️ Dış Lig (Piyasa %85)"
 
-    p1, px, p2, pust, palt = poisson_dixon_coles(
-        ev_xg, dep_xg, rho, piyasa_payi, o1, ox, o2, oust, oalt
+    # Olasılıklar ham (sharp) büro oranlarıyla çıpalanır
+    ol = poisson_dixon_coles_genis(
+        ev_xg, dep_xg, rho, piyasa_payi, o1, ox, o2, oust, oalt, okg_var, okg_yok
     )
 
-    oneriler = []
-    if "MS" in ayar["aktif"]:
-        for etiket, olas, oran in [("MS 1", p1, o1), ("MS X", px, ox), ("MS 2", p2, o2)]:
-            deger = (olas * oran) - 1
-            if 0.05 <= deger <= 0.22 and 1.45 <= oran <= 2.75:
-                kelly_tl = min(kasa * 0.025, max(10.0, kasa * 0.25 * (deger / (oran - 1))))
-                oneriler.append({
-                    "secim": etiket,
-                    "oran": oran,
-                    "adil": 1 / olas,
-                    "value": deger * 100,
-                    "bahis_tl": kelly_tl,
-                })
+    # Value ve Kelly hesabı İddaa iskontosu uygulanmış efektif oranlar üzerinden yapılır
+    ef_o1 = iskonto_uygula(o1, iddaa_iskonto_pct)
+    ef_ox = iskonto_uygula(ox, iddaa_iskonto_pct)
+    ef_o2 = iskonto_uygula(o2, iddaa_iskonto_pct)
+    ef_oust = iskonto_uygula(oust, iddaa_iskonto_pct)
+    ef_oalt = iskonto_uygula(oalt, iddaa_iskonto_pct)
+    ef_kg_var = iskonto_uygula(okg_var, iddaa_iskonto_pct)
+    ef_kg_yok = iskonto_uygula(okg_yok, iddaa_iskonto_pct)
 
-    if "AU" in ayar["aktif"] and not pd.isna(oust) and not pd.isna(oalt):
-        for etiket, olas, oran in [("2.5 ÜST", pust, oust), ("2.5 ALT", palt, oalt)]:
-            deger = (olas * oran) - 1
-            if 0.04 <= deger <= 0.22 and 1.50 <= oran <= 2.50:
-                kelly_tl = min(kasa * 0.025, max(10.0, kasa * 0.25 * (deger / (oran - 1))))
-                oneriler.append({
-                    "secim": etiket,
-                    "oran": oran,
-                    "adil": 1 / olas,
-                    "value": deger * 100,
-                    "bahis_tl": kelly_tl,
-                })
+    oneriler = []
+    if not (eksik_veri_engelle and eksik_eslesme):
+        if "MS" in ayar["aktif"]:
+            for etiket, olas, oran in [("MS 1", ol["p1"], ef_o1), ("MS X", ol["px"], ef_ox), ("MS 2", ol["p2"], ef_o2)]:
+                deger = (olas * oran) - 1
+                if 0.05 <= deger <= 0.22 and 1.45 <= oran <= 2.75:
+                    kelly_tl = min(kasa * 0.025, max(10.0, kasa * 0.25 * (deger / (oran - 1))))
+                    oneriler.append({
+                        "secim": etiket,
+                        "oran": oran,
+                        "adil": 1 / olas,
+                        "value": deger * 100,
+                        "bahis_tl": kelly_tl,
+                    })
+
+        if "AU" in ayar["aktif"] and not pd.isna(ef_oust) and not pd.isna(ef_oalt):
+            for etiket, olas, oran in [("2.5 ÜST", ol["pust"], ef_oust), ("2.5 ALT", ol["palt"], ef_oalt)]:
+                deger = (olas * oran) - 1
+                if 0.04 <= deger <= 0.22 and 1.50 <= oran <= 2.50:
+                    kelly_tl = min(kasa * 0.025, max(10.0, kasa * 0.25 * (deger / (oran - 1))))
+                    oneriler.append({
+                        "secim": etiket,
+                        "oran": oran,
+                        "adil": 1 / olas,
+                        "value": deger * 100,
+                        "bahis_tl": kelly_tl,
+                    })
+
+        if not pd.isna(ef_kg_var) and not pd.isna(ef_kg_yok) and ef_kg_var > 1.01 and ef_kg_yok > 1.01:
+            for etiket, olas, oran in [("KG VAR", ol["pkg_var"], ef_kg_var), ("KG YOK", ol["pkg_yok"], ef_kg_yok)]:
+                deger = (olas * oran) - 1
+                if 0.04 <= deger <= 0.22 and 1.50 <= oran <= 2.50:
+                    kelly_tl = min(kasa * 0.025, max(10.0, kasa * 0.25 * (deger / (oran - 1))))
+                    oneriler.append({
+                        "secim": etiket,
+                        "oran": oran,
+                        "adil": 1 / olas,
+                        "value": deger * 100,
+                        "bahis_tl": kelly_tl,
+                    })
 
     karar = max(oneriler, key=lambda x: x["value"]) if oneriler else None
     return {
@@ -819,14 +963,23 @@ def mac_analiz_motoru(
         "dep_xg": dep_xg,
         "d_ev": d_ev,
         "d_dep": d_dep,
-        "p1": p1,
-        "px": px,
-        "p2": p2,
-        "pust": pust,
-        "palt": palt,
+        "ev_form": ev_form,
+        "dep_form": dep_form,
+        "eksik_eslesme": eksik_eslesme,
         "karar": karar,
         "veri_notu": veri_notu,
+        **ol,
     }
+
+
+def form_html_uret(form_listesi):
+    if not form_listesi:
+        return '<span style="color:#64748b;font-size:0.74rem;">Veri yok</span>'
+    parcalar = []
+    for f in form_listesi:
+        cls = "f-g" if f == "G" else ("f-b" if f == "B" else "f-m")
+        parcalar.append(f'<span class="form-badge {cls}">{f}</span>')
+    return "".join(parcalar)
 
 
 def render_bet_card(item):
@@ -840,16 +993,29 @@ def render_bet_card(item):
     px_w = int(round(item["px"] * 100))
     p2_w = max(0, 100 - p1_w - px_w)
 
+    skor_html = "".join(
+        f'<span class="score-chip">{s} (%{p:.0f})</span>' for s, p in item["top3_skor"]
+    )
+    warn_badge = (
+        '<span class="pill pill-warn" style="padding:2px 8px;font-size:0.7rem;">⚠️ Eksik Eşleşme</span>'
+        if item["eksik_eslesme"] else ""
+    )
+
     card_html = (
         f'<div class="{card_cls}">'
         f'<div class="bet-top">'
-        f'<span class="bet-league">{lig_lbl}</span>'
+        f'<span class="bet-league">{lig_lbl} {warn_badge}</span>'
         f'<span>📅 {item["tarih"]} &nbsp;|&nbsp; ⏱️ {item["dinlenme"]}</span>'
         f'</div>'
         f'<div class="bet-teams">{mac_lbl}</div>'
         f'<div class="bet-meta">'
         f'<span>🎯 xG: <b>{item["xg"]}</b></span>'
         f'<span>📈 2.5 Ü/A: <b>{item["au_pct"]}</b></span>'
+        f'<span>⚽ KG Var: <b>%{item["pkg_var"]*100:.0f}</b></span>'
+        f'<span>🛡️ 1X / X2: <b>%{item["cs_1x"]*100:.0f} / %{item["cs_x2"]*100:.0f}</b></span>'
+        f'</div>'
+        f'<div class="bet-meta">'
+        f'<span>🔮 Olası Skorlar: {skor_html}</span>'
         f'<span>🧠 {not_lbl}</span>'
         f'</div>'
         f'<div class="prob-bar-wrap">'
@@ -873,7 +1039,7 @@ def render_bet_card(item):
 # VERİLERİ YÜKLE VE AVRUPA TAKIM İNDEKSİNİ OLUŞTUR
 # ==========================================================
 with st.spinner("Avrupa ligleri ve 4 sezonluk istatistik veritabanı yükleniyor..."):
-    lig_verileri, son_mac_haritasi = tum_avrupa_verilerini_yukle()
+    lig_verileri, son_mac_haritasi, son5_form_haritasi = tum_avrupa_verilerini_yukle()
     lig_modelleri = {}
     lig_takimlari = {}
     avrupa_takim_indeksi = {}
@@ -907,13 +1073,13 @@ avrupa_havuzu = set(avrupa_takim_indeksi.keys())
 # ==========================================================
 hero_html = (
     '<div class="hero-box">'
-    '<div class="hero-title">⚽ QuantBet Pro — Value Bet &amp; UEFA Analiz Terminali</div>'
-    '<div class="hero-sub">Yapay xG v2 • Dixon-Coles • Dinlenme Faktörü • Piyasa Çıpalama • Çeyrek Kelly Kasa Yönetimi</div>'
+    '<div class="hero-title">⚽ QuantBet Pro v2.2 — Value Bet &amp; UEFA Analiz Terminali</div>'
+    '<div class="hero-sub">Yapay xG v2 • Dixon-Coles • KG Var &amp; Çifte Şans • İddaa Marjı Filtresi • Olası Skor &amp; Form</div>'
     '<div class="pill-row">'
-    f'<span class="pill pill-green">● Motor Aktif ({toplam_mac_sayisi:,} Maç Verisi)</span>'
+    f'<span class="pill pill-green">● Motor Aktif ({toplam_mac_sayisi:,} Maç)</span>'
     '<span class="pill pill-blue">4 Onaylı Lig (T1 • E0 • D1 • I1)</span>'
     '<span class="pill pill-gold">🏆 UEFA: Şampiyonlar • Avrupa • Konferans Ligi</span>'
-    f'<span class="pill">11 Avrupa Ligi Referans Havuzu ({len(avrupa_havuzu)} Takım)</span>'
+    f'<span class="pill">11 Avrupa Ligi Havuzu ({len(avrupa_havuzu)} Takım)</span>'
     '</div>'
     '</div>'
 )
@@ -926,6 +1092,21 @@ with st.sidebar:
     st.markdown("### ⚙️ Kontrol Paneli")
     kasa = st.number_input("💰 Güncel Kasa (₺)", min_value=100.0, value=1000.0, step=100.0)
 
+    iddaa_iskonto = st.slider(
+        "📉 İddaa Oran İskontosu (%)",
+        min_value=0,
+        max_value=15,
+        value=0,
+        step=1,
+        help="Avrupa büro oranları İddaa'ya göre ortalama %5-%8 yüksektir. Canlı bültende İddaa'ya göre süzmek için %5-%7 yapabilirsiniz.",
+    )
+    eksik_veri_engelle = st.toggle(
+        "🛡️ Eksik Eşleşmeli Maçları Engelle",
+        value=True,
+        help="Veritabanında karşılığı bulunmayan UEFA/dış lig takımlarına yanlışlıkla 'OYNA' sinyali üretilmesini önler.",
+    )
+
+    st.divider()
     veri_kaynagi = st.radio(
         "📡 Fikstür & Oran Kaynağı",
         ["The Odds API (Canlı + UEFA)", "Football-Data (Ücretsiz Ligler)"],
@@ -954,7 +1135,7 @@ with st.sidebar:
             help="Kota tasarrufu için sadece ilgilendiğiniz lig/kupaları seçebilirsiniz.",
         )
 
-    if st.button("🔄 Verileri Şimdi Yenile", use_container_width=True):
+    if st.button("🔄 Verileri Şimdi Yenile", width="stretch"):
         st.cache_data.clear()
         st.rerun()
 
@@ -986,7 +1167,7 @@ with sekme1:
         mac_listesi, hata = fikstur_cek_football_data()
         if hata:
             st.warning(f"Fikstür uyarısı: {hata}")
-        st.caption("ℹ️ Not: UEFA Kupaları (Şampiyonlar, Avrupa, Konferans Ligi) fikstürü için sol menüden **The Odds API** seçin.")
+        st.caption("ℹ️ Not: UEFA Kupaları fikstürü için sol menüden **The Odds API** seçin.")
     else:
         if not odds_api_key:
             st.info("🔑 Canlı lig ve UEFA oranlarını çekmek için sol menüden **The Odds API** anahtarınızı girin.")
@@ -1001,10 +1182,13 @@ with sekme1:
             for h in hatalar:
                 st.warning(h)
 
+    if iddaa_iskonto > 0:
+        st.info(f"📉 **İddaa Marjı Filtresi Aktif:** Bülten oranlarına **-%{iddaa_iskonto}** iskonto uygulanarak Value hesabı yapılıyor.")
+
     if not mac_listesi:
         st.info(
             "Seçili kaynakta şu an yaklaşan maç bulunamadı. "
-            "Hemen analiz yapmak için **🧮 Manuel İddaa Hesaplayıcı** sekmesini kullanabilirsiniz (UEFA maçları dahil)."
+            "Hemen analiz yapmak için **🧮 Manuel İddaa Hesaplayıcı** sekmesini kullanabilirsiniz."
         )
     else:
         tum_analizler = []
@@ -1016,9 +1200,14 @@ with sekme1:
             res = mac_analiz_motoru(
                 kod, m["ev"], m["dep"], tarih,
                 m["o1"], m["ox"], m["o2"], m["oust"], m["oalt"],
-                lig_modelleri, avrupa_takim_indeksi, son_mac_haritasi, kasa,
+                lig_modelleri, avrupa_takim_indeksi, son_mac_haritasi, son5_form_haritasi, kasa,
+                iddaa_iskonto_pct=iddaa_iskonto,
+                ev_eslesti=m.get("ev_eslesti", True),
+                dep_eslesti=m.get("dep_eslesti", True),
+                eksik_veri_engelle=eksik_veri_engelle,
             )
             karar = res["karar"]
+            top_skor_str = " | ".join(f"{s} (%{p:.0f})" for s, p in res["top3_skor"])
             tum_analizler.append({
                 "kod": kod,
                 "tip": ayar["tip"],
@@ -1031,20 +1220,27 @@ with sekme1:
                 "p1": res["p1"],
                 "px": res["px"],
                 "p2": res["p2"],
+                "pkg_var": res["pkg_var"],
+                "cs_1x": res["cs_1x"],
+                "cs_x2": res["cs_x2"],
+                "top3_skor": res["top3_skor"],
+                "top_skor_str": top_skor_str,
                 "ms_pct": f"{res['p1']*100:.0f}/{res['px']*100:.0f}/{res['p2']*100:.0f}",
                 "au_pct": f"{res['pust']*100:.0f}/{res['palt']*100:.0f}",
+                "kg_pct": f"%{res['pkg_var']*100:.0f} (Adil {1/max(res['pkg_var'],1e-4):.2f})",
+                "cs_pct": f"1X %{res['cs_1x']*100:.0f} | X2 %{res['cs_x2']*100:.0f}",
                 "durum": "OYNA" if karar else "PAS",
                 "karar": karar,
                 "karar_metni": (
                     f"✅ {karar['secim']} @{karar['oran']:.2f} (Adil: {karar['adil']:.2f} | +%{karar['value']:.1f} | {karar['bahis_tl']:.0f}₺)"
-                    if karar else "PAS"
+                    if karar else ("🛡️ PAS (Eksik Eşleşme)" if (eksik_veri_engelle and res["eksik_eslesme"]) else "PAS")
                 ),
                 "bahis_tl": round(karar["bahis_tl"], 0) if karar else 0.0,
                 "value": karar["value"] if karar else 0.0,
                 "veri_notu": res["veri_notu"],
+                "eksik_eslesme": res["eksik_eslesme"],
             })
 
-        # Filtre Çubuğu
         f_col1, f_col2 = st.columns([2, 1])
         filtre_grup = f_col1.radio(
             "Görünüm Filtresi",
@@ -1065,31 +1261,30 @@ with sekme1:
             key=lambda x: x["value"],
             reverse=True,
         )
+        eksik_sayisi = sum(1 for x in filtrelenmis if x["eksik_eslesme"])
 
-        # KPI Özet Satırı
         toplam_bahis = sum(x["bahis_tl"] for x in oyna_listesi)
         ort_val = np.mean([x["value"] for x in oyna_listesi]) if oyna_listesi else 0.0
         k1, k2, k3, k4 = st.columns(4)
         k1.markdown(
-            f'<div class="kpi-card"><div class="kpi-label">Taranan Maç</div><div class="kpi-val">{len(filtrelenmis)}</div></div>',
+            f'<div class="kpi-card"><div class="kpi-label">Taranan Maç</div><div class="kpi-val">{len(filtrelenmis)}</div><div class="kpi-sub">Eksik eşleşme: {eksik_sayisi}</div></div>',
             unsafe_allow_html=True,
         )
         k2.markdown(
-            f'<div class="kpi-card"><div class="kpi-label">Value Fırsat (OYNA)</div><div class="kpi-val kpi-val-green">{len(oyna_listesi)}</div></div>',
+            f'<div class="kpi-card"><div class="kpi-label">Value Fırsat (OYNA)</div><div class="kpi-val kpi-val-green">{len(oyna_listesi)}</div><div class="kpi-sub">İskonto: -%{iddaa_iskonto}</div></div>',
             unsafe_allow_html=True,
         )
         k3.markdown(
-            f'<div class="kpi-card"><div class="kpi-label">Toplam Kelly Bahsi</div><div class="kpi-val">{toplam_bahis:.0f} ₺</div></div>',
+            f'<div class="kpi-card"><div class="kpi-label">Toplam Kelly Bahsi</div><div class="kpi-val">{toplam_bahis:.0f} ₺</div><div class="kpi-sub">Kasa: {kasa:.0f} ₺</div></div>',
             unsafe_allow_html=True,
         )
         k4.markdown(
-            f'<div class="kpi-card"><div class="kpi-label">Ort. Value Avantajı</div><div class="kpi-val kpi-val-green">+%{ort_val:.1f}</div></div>',
+            f'<div class="kpi-card"><div class="kpi-label">Ort. Value Avantajı</div><div class="kpi-val kpi-val-green">+%{ort_val:.1f}</div><div class="kpi-sub">Çeyrek Kelly (max %2.5)</div></div>',
             unsafe_allow_html=True,
         )
 
         st.markdown("<br>", unsafe_allow_html=True)
 
-        # Öne Çıkan OYNA Kartları
         if oyna_listesi:
             st.markdown("#### 🎯 Öne Çıkan Value Fırsatları (OYNA)")
             col_a, col_b = st.columns(2)
@@ -1099,7 +1294,6 @@ with sekme1:
         else:
             st.info("Bu filtrede şu an eşik üstü (+%4/+%5) Value fırsatı yakalanmadı.")
 
-        # Tüm Maçlar Tablosu
         st.markdown("#### 📋 Tüm Bülten Detay Tablosu")
         tablo_kaynak = oyna_listesi if sadece_oyna else filtrelenmis
         if tablo_kaynak:
@@ -1108,24 +1302,26 @@ with sekme1:
                     "Organizasyon": f"{x['ikon']} {x['lig']}",
                     "Tarih": x["tarih"],
                     "Maç": x["mac"],
-                    "Dinlenme": x["dinlenme"],
                     "xG": x["xg"],
                     "1/X/2 %": x["ms_pct"],
                     "2.5 Ü/A %": x["au_pct"],
+                    "KG Var": x["kg_pct"],
+                    "Çifte Şans": x["cs_pct"],
+                    "Olası Skorlar": x["top_skor_str"],
                     "Model": x["veri_notu"],
                     "Sistem Kararı": x["karar_metni"],
                 }
                 for x in tablo_kaynak
             ])
-            st.dataframe(df_goster, use_container_width=True, hide_index=True)
+            st.dataframe(df_goster, width="stretch", hide_index=True)
 
 
 # ----------------------------------------------------------
-# SEKME 2: MANUEL İDDAA HESAPLAYICI (LİG + UEFA)
+# SEKME 2: MANUEL İDDAA HESAPLAYICI (GENİŞLETİLMİŞ PİYASALAR)
 # ----------------------------------------------------------
 with sekme2:
     st.markdown("#### 🧮 Anlık İddaa / Büro Oranı Value Hesaplayıcı")
-    st.caption("Hem onaylı 4 ligde hem de Şampiyonlar, Avrupa ve Konferans Ligi maçlarında anlık oran testi yapın.")
+    st.caption("MS 1-X-2, 2.5 Alt/Üst, KG Var/Yok, Çifte Şans adil oranları, son 5 maç formu ve en olası 3 kesin skor.")
 
     secili_org = st.selectbox(
         "Organizasyon Seçin",
@@ -1155,41 +1351,79 @@ with sekme2:
     dep_sec = col_dep.selectbox("✈️ Deplasman", secim_takimlari, index=min(1, len(secim_takimlari) - 1), format_func=etiket_fn)
     mac_tarihi = col_tar.date_input("📅 Maç Tarihi", value=pd.Timestamp.today().date())
 
-    st.markdown("**Güncel İddaa / Büro Oranları**")
-    o1_c, o2_c, o3_c, o4_c, o5_c = st.columns(5)
+    st.markdown("**Güncel İddaa Oranları** *(KG Var/Yok opsiyoneldir; 0 bırakılırsa sadece adil oran hesaplanır)*")
+    o1_c, o2_c, o3_c, o4_c, o5_c, o6_c, o7_c = st.columns(7)
     o1_in = o1_c.number_input("MS 1", min_value=1.01, value=1.85, step=0.05)
     ox_in = o2_c.number_input("MS X", min_value=1.01, value=3.40, step=0.05)
     o2_in = o3_c.number_input("MS 2", min_value=1.01, value=3.80, step=0.05)
     oust_in = o4_c.number_input("2.5 ÜST", min_value=1.01, value=1.75, step=0.05)
     oalt_in = o5_c.number_input("2.5 ALT", min_value=1.01, value=1.95, step=0.05)
+    okgv_in = o6_c.number_input("KG VAR", min_value=0.0, value=0.0, step=0.05)
+    okgy_in = o7_c.number_input("KG YOK", min_value=0.0, value=0.0, step=0.05)
 
-    if st.button("🔍 Maçı Analiz Et", type="primary", use_container_width=True):
+    if st.button("🔍 Maçı Analiz Et", type="primary", width="stretch"):
         if ev_sec == dep_sec:
             st.error("Ev sahibi ve deplasman takımı aynı olamaz.")
         else:
+            kgv_arg = okgv_in if okgv_in > 1.01 else np.nan
+            kgy_arg = okgy_in if okgy_in > 1.01 else np.nan
+
+            # Manuel sekmede doğrudan İddaa oranı girildiği için ekstra iskonto uygulanmaz (0%)
             res = mac_analiz_motoru(
                 secili_org, ev_sec, dep_sec, pd.Timestamp(mac_tarihi),
                 o1_in, ox_in, o2_in, oust_in, oalt_in,
-                lig_modelleri, avrupa_takim_indeksi, son_mac_haritasi, kasa,
+                lig_modelleri, avrupa_takim_indeksi, son_mac_haritasi, son5_form_haritasi, kasa,
+                okg_var=kgv_arg, okg_yok=kgy_arg,
+                iddaa_iskonto_pct=0.0,
+                eksik_veri_engelle=False,
             )
 
+            # Üst 4 Metrik Kartı
             m1, m2, m3, m4 = st.columns(4)
             m1.markdown(
-                f'<div class="kpi-card"><div class="kpi-label">Beklenen Gol (xG)</div><div class="kpi-val">{res["ev_xg"]:.2f} - {res["dep_xg"]:.2f}</div></div>',
+                f'<div class="kpi-card"><div class="kpi-label">Beklenen Gol (xG)</div><div class="kpi-val">{res["ev_xg"]:.2f} - {res["dep_xg"]:.2f}</div><div class="kpi-sub">Dinlenme: {int(res["d_ev"])}g vs {int(res["d_dep"])}g</div></div>',
                 unsafe_allow_html=True,
             )
             m2.markdown(
-                f'<div class="kpi-card"><div class="kpi-label">Dinlenme Süresi</div><div class="kpi-val">{int(res["d_ev"])}g vs {int(res["d_dep"])}g</div></div>',
+                f'<div class="kpi-card"><div class="kpi-label">MS 1 / X / 2</div><div class="kpi-val">{res["p1"]*100:.0f} / {res["px"]*100:.0f} / {res["p2"]*100:.0f}%</div><div class="kpi-sub">Adil: {1/res["p1"]:.2f} / {1/res["px"]:.2f} / {1/res["p2"]:.2f}</div></div>',
                 unsafe_allow_html=True,
             )
             m3.markdown(
-                f'<div class="kpi-card"><div class="kpi-label">MS 1 / X / 2</div><div class="kpi-val">{res["p1"]*100:.0f} / {res["px"]*100:.0f} / {res["p2"]*100:.0f}%</div></div>',
+                f'<div class="kpi-card"><div class="kpi-label">2.5 ÜST / ALT</div><div class="kpi-val">{res["pust"]*100:.0f} / {res["palt"]*100:.0f}%</div><div class="kpi-sub">Adil: {1/res["pust"]:.2f} / {1/res["palt"]:.2f}</div></div>',
                 unsafe_allow_html=True,
             )
             m4.markdown(
-                f'<div class="kpi-card"><div class="kpi-label">2.5 ÜST / ALT</div><div class="kpi-val">{res["pust"]*100:.0f} / {res["palt"]*100:.0f}%</div></div>',
+                f'<div class="kpi-card"><div class="kpi-label">KG VAR / YOK</div><div class="kpi-val">{res["pkg_var"]*100:.0f} / {res["pkg_yok"]*100:.0f}%</div><div class="kpi-sub">Adil: {1/res["pkg_var"]:.2f} / {1/res["pkg_yok"]:.2f}</div></div>',
                 unsafe_allow_html=True,
             )
+
+            # Form, Çifte Şans ve En Olası 3 Skor Paneli
+            f_c1, f_c2 = st.columns(2)
+            with f_c1:
+                st.markdown(
+                    f'<div class="market-box">'
+                    f'<div style="font-size:0.82rem;color:#94a3b8;font-weight:700;margin-bottom:8px;">📈 SON 5 LİG MAÇI FORMU</div>'
+                    f'<div style="margin-bottom:6px;"><b>{html.escape(ev_sec)}:</b> &nbsp; {form_html_uret(res["ev_form"])}</div>'
+                    f'<div><b>{html.escape(dep_sec)}:</b> &nbsp; {form_html_uret(res["dep_form"])}</div>'
+                    f'</div>',
+                    unsafe_allow_html=True,
+                )
+            with f_c2:
+                skor_rozet = "".join(
+                    f'<span class="score-chip" style="font-size:0.85rem;padding:4px 10px;">{s} (%{p:.1f})</span>'
+                    for s, p in res["top3_skor"]
+                )
+                st.markdown(
+                    f'<div class="market-box">'
+                    f'<div style="font-size:0.82rem;color:#94a3b8;font-weight:700;margin-bottom:8px;">🔮 EN OLASI 3 SKOR &amp; ÇİFTE ŞANS ADİL ORANLAR</div>'
+                    f'<div style="margin-bottom:8px;">{skor_rozet}</div>'
+                    f'<div style="font-size:0.84rem;color:#cbd5e1;">'
+                    f'<b>1X:</b> %{res["cs_1x"]*100:.0f} (Adil {1/res["cs_1x"]:.2f}) &nbsp;|&nbsp; '
+                    f'<b>X2:</b> %{res["cs_x2"]*100:.0f} (Adil {1/res["cs_x2"]:.2f}) &nbsp;|&nbsp; '
+                    f'<b>12:</b> %{res["cs_12"]*100:.0f} (Adil {1/res["cs_12"]:.2f})'
+                    f'</div></div>',
+                    unsafe_allow_html=True,
+                )
 
             karar = res["karar"]
             if karar:
@@ -1234,15 +1468,17 @@ with sekme3:
             s_ort = (info["ev_s"] + info["dep_s"]) / 2
             q = LIG_KALITE_CARPANI.get(info["lig"], 0.85)
             avrupa_puani = (h_ort / s_ort) * (q ** 1.5) * 100
+            form_str = "".join(son5_form_haritasi.get(info["lig"], {}).get(t, [])) or "-"
             liste.append({
                 "Takım": t,
                 "Lig": info["lig_ad"],
+                "Son 5": form_str,
                 "Hücum": round(h_ort, 2),
                 "Savunma (Düşük İyi)": round(s_ort, 2),
                 "Avrupa Güç Endeksi": round(avrupa_puani, 1),
             })
         df_guc = pd.DataFrame(liste).sort_values("Avrupa Güç Endeksi", ascending=False).head(30)
-        st.dataframe(df_guc, use_container_width=True, hide_index=True)
+        st.dataframe(df_guc, width="stretch", hide_index=True)
         st.bar_chart(df_guc.head(15).set_index("Takım")["Avrupa Güç Endeksi"])
     else:
         df_g = lig_verileri[guc_secim]
@@ -1258,12 +1494,14 @@ with sekme3:
             ev_h, ev_s, dep_h, dep_s = kats.get(t, (1.0, 1.0, 1.0, 1.0))
             h_ort = (ev_h + dep_h) / 2
             s_ort = (ev_s + dep_s) / 2
+            form_str = "".join(son5_form_haritasi.get(guc_secim, {}).get(t, [])) or "-"
             guc_list.append({
                 "Takım": t,
+                "Son 5": form_str,
                 "Hücum Katsayısı": round(h_ort, 2),
                 "Savunma (Düşük İyi)": round(s_ort, 2),
                 "Net Güç Endeksi": round((h_ort / s_ort) * 100, 1),
             })
         df_guc = pd.DataFrame(guc_list).sort_values("Net Güç Endeksi", ascending=False)
-        st.dataframe(df_guc, use_container_width=True, hide_index=True)
+        st.dataframe(df_guc, width="stretch", hide_index=True)
         st.bar_chart(df_guc.set_index("Takım")["Net Güç Endeksi"])
