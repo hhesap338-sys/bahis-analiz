@@ -1,0 +1,57 @@
+{
+  "son_guncelleme": "2026-12-08",
+  "egitim_notu": "Başlangıç kalibrasyonu (İteratif Güç + Kırmızı Kart Filtresi + Gün Bazlı Decay + Power Devig)",
+  "ligler": {
+    "T1": {
+      "decay_gun": 0.0038,
+      "xg_payi": 0.55,
+      "piyasa_payi": 0.42,
+      "rho": -0.07,
+      "prior_mac": 7.0,
+      "aktif": [
+        "MS",
+        "AU"
+      ],
+      "son_logloss": null,
+      "son_brier": null
+    },
+    "E0": {
+      "decay_gun": 0.0035,
+      "xg_payi": 0.55,
+      "piyasa_payi": 0.55,
+      "rho": -0.08,
+      "prior_mac": 7.0,
+      "aktif": [
+        "MS",
+        "AU"
+      ],
+      "son_logloss": null,
+      "son_brier": null
+    },
+    "D1": {
+      "decay_gun": 0.0036,
+      "xg_payi": 0.55,
+      "piyasa_payi": 0.44,
+      "rho": -0.06,
+      "prior_mac": 7.0,
+      "aktif": [
+        "MS"
+      ],
+      "son_logloss": null,
+      "son_brier": null
+    },
+    "I1": {
+      "decay_gun": 0.0034,
+      "xg_payi": 0.55,
+      "piyasa_payi": 0.55,
+      "rho": -0.1,
+      "prior_mac": 7.0,
+      "aktif": [
+        "AU"
+      ],
+      "son_logloss": null,
+      "son_brier": null
+    }
+  },
+  "gecmis": []
+}
