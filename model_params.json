@@ -1,32 +1,36 @@
 {
-  "son_guncelleme": "2026-12-08",
-  "egitim_notu": "Başlangıç kalibrasyonu (İteratif Güç + Kırmızı Kart Filtresi + Gün Bazlı Decay + Power Devig)",
+  "son_guncelleme": "2026-12-14",
+  "egitim_notu": "Auto-ML (Pi-Rating + Winsorization + Game-State + Temperature Scaling)",
   "ligler": {
     "T1": {
-      "decay_gun": 0.0038,
-      "xg_payi": 0.55,
-      "piyasa_payi": 0.42,
-      "rho": -0.07,
-      "prior_mac": 7.0,
+      "decay_gun": 0.00504,
+      "xg_payi": 0.61,
+      "piyasa_payi": 0.51,
+      "rho": -0.043,
+      "prior_mac": 8.5,
       "aktif": [
         "MS",
         "AU"
       ],
-      "son_logloss": null,
-      "son_brier": null
+      "son_logloss": 0.871,
+      "son_brier": 0.5047,
+      "pi_payi": 0.141,
+      "sicaklik": 0.94
     },
     "E0": {
-      "decay_gun": 0.0035,
-      "xg_payi": 0.55,
-      "piyasa_payi": 0.55,
-      "rho": -0.08,
-      "prior_mac": 7.0,
+      "decay_gun": 0.00292,
+      "xg_payi": 0.475,
+      "piyasa_payi": 0.554,
+      "rho": -0.101,
+      "prior_mac": 6.23,
       "aktif": [
         "MS",
         "AU"
       ],
-      "son_logloss": null,
-      "son_brier": null
+      "son_logloss": 1.0385,
+      "son_brier": 0.6237,
+      "pi_payi": 0.141,
+      "sicaklik": 0.995
     },
     "D1": {
       "decay_gun": 0.0036,
@@ -37,21 +41,51 @@
       "aktif": [
         "MS"
       ],
-      "son_logloss": null,
-      "son_brier": null
+      "son_logloss": 1.0022,
+      "son_brier": 0.5993,
+      "pi_payi": 0.18,
+      "sicaklik": 1.0
     },
     "I1": {
-      "decay_gun": 0.0034,
-      "xg_payi": 0.55,
-      "piyasa_payi": 0.55,
-      "rho": -0.1,
-      "prior_mac": 7.0,
+      "decay_gun": 0.00369,
+      "xg_payi": 0.475,
+      "piyasa_payi": 0.601,
+      "rho": -0.064,
+      "prior_mac": 6.1,
       "aktif": [
         "AU"
       ],
-      "son_logloss": null,
-      "son_brier": null
+      "son_logloss": 0.892,
+      "son_brier": 0.5155,
+      "pi_payi": 0.231,
+      "sicaklik": 0.94
     }
   },
-  "gecmis": []
+  "gecmis": [
+    {
+      "tarih": "2026-12-14",
+      "skorlar": {
+        "T1": {
+          "logloss": 0.871,
+          "brier": 0.5047,
+          "durum": "Guncellendi (EMA)"
+        },
+        "E0": {
+          "logloss": 1.0385,
+          "brier": 0.6237,
+          "durum": "Guncellendi (EMA)"
+        },
+        "D1": {
+          "logloss": 1.0022,
+          "brier": 0.5993,
+          "durum": "Korundu"
+        },
+        "I1": {
+          "logloss": 0.892,
+          "brier": 0.5155,
+          "durum": "Guncellendi (EMA)"
+        }
+      }
+    }
+  ]
 }
