@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import datetime
+import json
+import os
+import tempfile
 import unittest
 
 import numpy as np
@@ -10,6 +13,14 @@ import pandas as pd
 
 from quantbet.backtest import gercek_walk_forward_karne, walk_forward_skorla
 from quantbet.config import dinamik_sezonlar, isim_normalize_et, takim_eslestir
+from quantbet.external_data import (
+    clubelo_csv_ayristir,
+    clubelo_takim_bul,
+    elo_mac_olasilik,
+    sakatlik_etkisi_hesapla,
+    understat_teams_json_ayristir,
+)
+from quantbet.line_movement import oran_hareketi_guncelle_ve_analiz, steam_uyum_kontrolu
 from quantbet.math_engine import (
     buro_marji_hesapla,
     dixon_coles_matrisi,
@@ -23,6 +34,7 @@ from quantbet.math_engine import (
     sicaklik_kalibre_et,
     winsorize_gol,
 )
+from quantbet.meta_model import MetaStackingModel, meta_ozellik_vektoru
 
 
 def _sentetik_lig_df(n_mac: int = 240, seed: int = 42) -> pd.DataFrame:
@@ -183,6 +195,111 @@ class TestBacktest(unittest.TestCase):
         self.assertIn("yield_pct", ozet)
         self.assertIn("max_drawdown_pct", ozet)
         self.assertIn("model_logloss", ozet)
+
+
+class TestFreeSignalLayers(unittest.TestCase):
+    def test_clubelo_ayristirma_ve_olasilik(self) -> None:
+        csv_ornek = (
+            "Rank,Club,Country,Level,Elo,From,To\n"
+            "1,Man City,ENG,1,2010.5,2026-12-01,2026-12-14\n"
+            "2,Arsenal,ENG,1,1975.0,2026-12-01,2026-12-14\n"
+            "3,Liverpool,ENG,1,1960.0,2026-12-01,2026-12-14\n"
+            "4,Chelsea,ENG,1,1850.0,2026-12-01,2026-12-14\n"
+            "5,Tottenham,ENG,1,1820.0,2026-12-01,2026-12-14\n"
+            "6,Newcastle,ENG,1,1810.0,2026-12-01,2026-12-14\n"
+            "7,Galatasaray,TUR,1,1730.0,2026-12-01,2026-12-14\n"
+        )
+        elo_map, kalite = clubelo_csv_ayristir(csv_ornek)
+        self.assertAlmostEqual(elo_map["Man City"], 2010.5)
+        self.assertEqual(clubelo_takim_bul("Galatasaray", elo_map), 1730.0)
+        self.assertIn("E0", kalite)
+
+        p1, px, p2 = elo_mac_olasilik(1980.0, 1730.0)
+        self.assertAlmostEqual(p1 + px + p2, 1.0, places=6)
+        self.assertGreater(p1, p2)
+
+    def test_understat_json_ve_html_ayristirma(self) -> None:
+        payload = {
+            "89": {
+                "title": "Arsenal",
+                "history": [
+                    {"h_a": "h", "npxG": 2.1, "npxGA": 0.7, "scored": 3, "missed": 0},
+                    {"h_a": "a", "npxG": 1.6, "npxGA": 0.9, "scored": 2, "missed": 1},
+                ],
+            }
+        }
+        # Doğrudan JSON
+        res_json = understat_teams_json_ayristir(json.dumps(payload))
+        self.assertIn("Arsenal", res_json)
+        self.assertGreater(res_json["Arsenal"]["ev_npxg_att"], 1.5)
+
+        # HTML gömülü script
+        raw_str = json.dumps(payload).replace('"', '\\"')
+        html_ornek = f"<script>var teamsData = JSON.parse('{raw_str}');</script>"
+        res_html = understat_teams_json_ayristir(html_ornek)
+        self.assertIn("Arsenal", res_html)
+
+    def test_sakatlik_etkisi_sinirli(self) -> None:
+        h0, s0 = sakatlik_etkisi_hesapla(1)
+        self.assertAlmostEqual(h0, 1.0)
+        self.assertAlmostEqual(s0, 1.0)
+        h6, s6 = sakatlik_etkisi_hesapla(8)
+        self.assertGreaterEqual(h6, 0.92)
+        self.assertLessEqual(s6, 1.08)
+
+    def test_oran_hareketi_ve_steam_uyumu(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            dosya = os.path.join(tmpdir, "odds_history.json")
+            mac_acilis = [{
+                "org": "E0", "tarih": pd.Timestamp("2026-12-20"),
+                "ev": "Arsenal", "dep": "Chelsea",
+                "o1": 2.10, "ox": 3.40, "o2": 3.50,
+                "sharp_o1": 2.10, "sharp_ox": 3.40, "sharp_o2": 3.50,
+            }]
+            h1 = oran_hareketi_guncelle_ve_analiz(mac_acilis, dosya_yolu=dosya)
+            anahtar = next(iter(h1.keys()))
+            self.assertFalse(h1[anahtar]["steam_var"])
+
+            # Sharp oran MS 1 lehine keskin düşüş (olasılık artışı)
+            mac_sonra = [{
+                "org": "E0", "tarih": pd.Timestamp("2026-12-20"),
+                "ev": "Arsenal", "dep": "Chelsea",
+                "o1": 1.85, "ox": 3.55, "o2": 4.20,
+                "sharp_o1": 1.85, "sharp_ox": 3.55, "sharp_o2": 4.20,
+            }]
+            h2 = oran_hareketi_guncelle_ve_analiz(mac_sonra, dosya_yolu=dosya)
+            self.assertTrue(h2[anahtar]["steam_var"])
+            self.assertEqual(h2[anahtar]["steam_yon"], "MS 1")
+
+            carpan_ok, not_ok = steam_uyum_kontrolu("MS 1", h2[anahtar])
+            self.assertGreater(carpan_ok, 1.0)
+            self.assertIsNotNone(not_ok)
+
+            carpan_zit, not_zit = steam_uyum_kontrolu("MS 2", h2[anahtar])
+            self.assertLess(carpan_zit, 1.0)
+            self.assertIsNotNone(not_zit)
+
+    def test_meta_stacking_model(self) -> None:
+        df = _sentetik_lig_df(260, seed=7)
+        ayar = {
+            "decay_gun": 0.0036, "xg_payi": 0.55, "piyasa_payi": 0.50,
+            "rho": -0.07, "prior_mac": 7.0, "pi_payi": 0.18, "sicaklik": 1.00,
+        }
+        mm = MetaStackingModel(reg_lambda=2.5).egit_walk_forward(df, ayar, pencere_max=180, adim=30)
+        self.assertIsNotNone(mm.oos_base_ll)
+        self.assertIsNotNone(mm.oos_meta_ll)
+        self.assertGreater(mm.ornek_sayisi, 90)
+
+        feat = meta_ozellik_vektoru(
+            0.48, 0.27, 0.25, 0.3, -0.2, 0.50, 0.26, 0.24,
+            ["G", "G", "B", "G", "M"], ["M", "B", "M", "G", "M"],
+            7.0, 4.0, 1.75, 1.05,
+        )
+        self.assertEqual(feat.shape, (10,))
+        if mm.aktif:
+            probs = mm.predict_proba(feat)
+            self.assertIsNotNone(probs)
+            self.assertAlmostEqual(float(np.sum(probs)), 1.0, places=5)
 
 
 if __name__ == "__main__":

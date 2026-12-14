@@ -23,12 +23,20 @@ from quantbet.data_loader import (
     fikstur_cek_odds_api,
     tum_avrupa_verilerini_indir,
 )
+from quantbet.external_data import (
+    api_football_sakatlik_cek,
+    clubelo_takim_bul,
+    clubelo_verisi_cek,
+    understat_tum_ligler_cek,
+)
+from quantbet.line_movement import _mac_anahtari, oran_hareketi_guncelle_ve_analiz
 from quantbet.math_engine import (
     iteratif_katsayi_hesapla,
     mac_analiz_motoru,
     pi_rating_hesapla,
     portfoy_risk_olcekle,
 )
+from quantbet.meta_model import MetaStackingModel
 
 # ==========================================================
 # SAYFA AYARLARI
@@ -246,6 +254,17 @@ def sistem_verilerini_yukle_ve_egit(model_params_imza: str) -> dict[str, Any]:
                 "pi_dep": pi_dep,
             }
 
+    clubelo_haritasi, dinamik_lig_kalite, clubelo_aktif = clubelo_verisi_cek()
+    understat_haritasi = understat_tum_ligler_cek(lig_takimlari)
+
+    meta_modeller: dict[str, MetaStackingModel] = {}
+    for kod in ONAYLI_LIGLER.keys():
+        if kod in lig_verileri:
+            mm = MetaStackingModel(reg_lambda=2.5).egit_walk_forward(
+                lig_verileri[kod], ONAYLI_LIGLER[kod]
+            )
+            meta_modeller[kod] = mm
+
     return {
         "lig_verileri": lig_verileri,
         "son_mac_haritasi": son_mac_haritasi,
@@ -256,7 +275,22 @@ def sistem_verilerini_yukle_ve_egit(model_params_imza: str) -> dict[str, Any]:
         "lig_takimlari": lig_takimlari,
         "avrupa_takim_indeksi": avrupa_takim_indeksi,
         "toplam_mac_sayisi": toplam_mac_sayisi,
+        "clubelo_haritasi": clubelo_haritasi,
+        "dinamik_lig_kalite": dinamik_lig_kalite,
+        "clubelo_aktif": clubelo_aktif,
+        "understat_haritasi": understat_haritasi,
+        "meta_modeller": meta_modeller,
     }
+
+
+@st.cache_data(ttl=7200, show_spinner=False)
+def cached_sakatlik_verisi(
+    api_key: str,
+    org_kodlari: tuple[str, ...],
+    lig_takimlari_haritasi: dict[str, set[str]],
+    avrupa_havuzu: set[str],
+) -> tuple[dict[str, dict[str, Any]], list[str]]:
+    return api_football_sakatlik_cek(api_key, list(org_kodlari), lig_takimlari_haritasi, avrupa_havuzu)
 
 
 @st.cache_data(ttl=1800, show_spinner=False)
@@ -573,7 +607,12 @@ def render_bet_card(item: dict[str, Any]) -> None:
     if item["eksik_eslesme"]:
         badges += '<span class="pill pill-warn" style="padding:2px 8px;font-size:0.7rem;">⚠️ Eksik Eşleşme</span> '
     if item.get("yuksek_belirsizlik"):
-        badges += f'<span class="pill pill-red" style="padding:2px 8px;font-size:0.7rem;">⚠️ Yüksek Piyasa Belirsizliği (±{item["belirsizlik"]:.1f}%)</span>'
+        badges += f'<span class="pill pill-red" style="padding:2px 8px;font-size:0.7rem;">⚠️ Yüksek Piyasa Belirsizliği (±{item["belirsizlik"]:.1f}%)</span> '
+    if k.get("steam_not"):
+        steam_cls = "pill-green" if "Onaylı" in str(k["steam_not"]) else "pill-warn"
+        badges += f'<span class="pill {steam_cls}" style="padding:2px 8px;font-size:0.7rem;">{html.escape(str(k["steam_not"]))}</span> '
+    if item.get("sakat_ozet"):
+        badges += f'<span class="pill pill-warn" style="padding:2px 8px;font-size:0.7rem;">🏥 {html.escape(str(item["sakat_ozet"]))}</span>'
 
     card_html = (
         f'<div class="{card_cls}">'
@@ -612,7 +651,7 @@ def render_bet_card(item: dict[str, Any]) -> None:
 # ==========================================================
 # VERİLERİ YÜKLE VE MODELLERİ CACHE'Lİ EĞİT
 # ==========================================================
-with st.spinner("Avrupa ligleri, Pi-Rating ve Vektörleştirilmiş Güç Motoru yükleniyor..."):
+with st.spinner("Avrupa ligleri, ClubElo, Understat NPxG, Pi-Rating ve ML Meta-Model yükleniyor..."):
     imza = json.dumps(MODEL_PARAMS.get("ligler", {}), sort_keys=True)
     sistem = sistem_verilerini_yukle_ve_egit(imza)
 
@@ -625,20 +664,41 @@ lig_pi_haritasi = sistem["lig_pi_haritasi"]
 lig_takimlari = sistem["lig_takimlari"]
 avrupa_takim_indeksi = sistem["avrupa_takim_indeksi"]
 toplam_mac_sayisi = sistem["toplam_mac_sayisi"]
+clubelo_haritasi = sistem["clubelo_haritasi"]
+dinamik_lig_kalite = sistem["dinamik_lig_kalite"]
+clubelo_aktif = sistem["clubelo_aktif"]
+understat_haritasi = sistem["understat_haritasi"]
+meta_modeller = sistem["meta_modeller"]
 avrupa_havuzu = set(avrupa_takim_indeksi.keys())
+
+aktif_ml_sayisi = sum(1 for m in meta_modeller.values() if m.aktif)
+understat_lig_sayisi = len(understat_haritasi)
 
 # ==========================================================
 # ÜST HERO BAŞLIK
 # ==========================================================
+clubelo_pill = (
+    f'<span class="pill pill-green">🌍 ClubElo Aktif ({len(clubelo_haritasi)} Kulüp)</span>'
+    if clubelo_aktif
+    else '<span class="pill">🌍 ClubElo Yedek Mod</span>'
+)
+npxg_pill = (
+    f'<span class="pill pill-blue">🎯 Understat NPxG ({understat_lig_sayisi}/5 Lig)</span>'
+    if understat_lig_sayisi > 0
+    else '<span class="pill">🎯 Şut Bazlı Vekil xG</span>'
+)
+ml_pill = f'<span class="pill pill-gold">🧠 ML Meta-Model ({aktif_ml_sayisi}/{len(meta_modeller)} Lig Onaylı)</span>'
+
 hero_html = (
     '<div class="hero-box">'
-    '<div class="hero-title">⚽ QuantBet Pro v2 — Value Bet &amp; UEFA Analiz Terminali</div>'
-    '<div class="hero-sub">Hibrit (Dixon-Coles 10×10 + Sezon Regresyonlu Pi-Rating) • Vektörleştirilmiş Güç Motoru • Portföy Risk Tavanı • Pinnacle Benchmark</div>'
+    '<div class="hero-title">⚽ QuantBet Pro v2.1 — Value Bet &amp; UEFA Analiz Terminali</div>'
+    '<div class="hero-sub">Dixon-Coles 10×10 + Pi-Rating + ClubElo + Understat Gerçek NPxG + Sharp Steam Radarı + L2 ML Stacking</div>'
     '<div class="pill-row">'
     f'<span class="pill pill-green">● Motor Aktif ({toplam_mac_sayisi:,} Maç)</span>'
-    '<span class="pill pill-blue">4 Onaylı Lig + 3 UEFA Kupası</span>'
-    f'<span class="pill pill-gold">🧠 Son Kalibrasyon: {html.escape(str(MODEL_PARAMS.get("son_guncelleme", "-")))}</span>'
-    f'<span class="pill">{len(lig_verileri)}/{len(TUM_VERI_LIGLERI)} Lig Yüklü ({len(avrupa_havuzu)} Takım)</span>'
+    f'{clubelo_pill}'
+    f'{npxg_pill}'
+    f'{ml_pill}'
+    f'<span class="pill">Son Kalibrasyon: {html.escape(str(MODEL_PARAMS.get("son_guncelleme", "-")))}</span>'
     '</div>'
     '</div>'
 )
@@ -675,6 +735,24 @@ with st.sidebar:
         "🛡️ Eksik Eşleşmeli Maçları Engelle",
         value=True,
         help="Veritabanında karşılığı bulunmayan UEFA/dış lig takımlarına yanlışlıkla 'OYNA' sinyali üretilmesini önler.",
+    )
+
+    st.divider()
+    st.markdown("**🚀 Ücretsiz Tahmin Katmanları**")
+    clubelo_kullan = st.toggle("🌍 ClubElo Canlı Avrupa Gücü", value=True)
+    understat_kullan = st.toggle("🎯 Understat Gerçek NPxG (Top 5)", value=True)
+    ml_meta_kullan = st.toggle("🧠 ML Meta-Model (L2 Stacking)", value=True)
+
+    varsayilan_af_key = ""
+    try:
+        varsayilan_af_key = st.secrets.get("API_FOOTBALL_KEY", "")
+    except Exception:
+        pass
+    api_football_key = st.text_input(
+        "🏥 API-Football Anahtarı (Opsiyonel, 100/gün ücretsiz)",
+        value=varsayilan_af_key,
+        type="password",
+        help="Girildiğinde maç günündeki sakat ve cezalı oyuncuları çekerek xG ve uyarılara yansıtır.",
     )
 
     st.divider()
@@ -765,11 +843,28 @@ with sekme1:
             "Hemen analiz yapmak için **🧮 Manuel İddaa Hesaplayıcı** veya **🎬 Tahmin Karnesi & Animasyon** sekmelerini inceleyebilirsiniz."
         )
     else:
+        oran_hareket_haritasi = oran_hareketi_guncelle_ve_analiz(mac_listesi)
+        sakatlik_haritasi: dict[str, dict[str, Any]] = {}
+        if api_football_key:
+            aktif_org_set = tuple(sorted({m["org"] for m in mac_listesi}))
+            sakatlik_haritasi, af_hatalar = cached_sakatlik_verisi(
+                api_football_key, aktif_org_set, lig_takimlari, avrupa_havuzu
+            )
+            for ah in af_hatalar:
+                st.caption(f"ℹ️ {ah}")
+
+        aktif_clubelo = clubelo_haritasi if clubelo_kullan else None
+        aktif_kalite = dinamik_lig_kalite if clubelo_kullan else None
+        aktif_understat = understat_haritasi if understat_kullan else None
+
         tum_analizler: list[dict[str, Any]] = []
         for m in mac_listesi:
             kod = m["org"]
             ayar = TUM_ORGANIZASYONLAR[kod]
             tarih = m["tarih"] if pd.notna(m["tarih"]) else pd.Timestamp.today()
+            m_key = _mac_anahtari(kod, tarih, m["ev"], m["dep"])
+            hareket = oran_hareket_haritasi.get(m_key)
+            mm_lig = meta_modeller.get(kod) if (ml_meta_kullan and ayar["tip"] == "lig") else None
 
             res = mac_analiz_motoru(
                 kod, m["ev"], m["dep"], tarih,
@@ -785,6 +880,12 @@ with sekme1:
                 ev_eslesti=m.get("ev_eslesti", True),
                 dep_eslesti=m.get("dep_eslesti", True),
                 eksik_veri_engelle=eksik_veri_engelle,
+                dinamik_lig_kalite=aktif_kalite,
+                clubelo_haritasi=aktif_clubelo,
+                understat_haritasi=aktif_understat,
+                sakatlik_haritasi=sakatlik_haritasi or None,
+                oran_hareketi=hareket,
+                meta_model=mm_lig,
             )
             karar = res["karar"]
             top_skor_str = " | ".join(f"{s} (%{p:.0f})" for s, p in res["top3_skor"])
@@ -793,6 +894,11 @@ with sekme1:
                 if res["yuksek_belirsizlik"]
                 else (f"±{res['belirsizlik']:.1f}%" if res["belirsizlik"] > 0 else "Net")
             )
+            ev_sk = res["ev_sakat"]["sayisi"] if res.get("ev_sakat") else 0
+            dep_sk = res["dep_sakat"]["sayisi"] if res.get("dep_sakat") else 0
+            sakat_ozet = f"Eksik: {ev_sk} - {dep_sk}" if (ev_sk >= 2 or dep_sk >= 2) else ""
+            steam_str = hareket["etiket"] if hareket else "-"
+
             tum_analizler.append({
                 "kod": kod, "tip": ayar["tip"], "ikon": ayar["ikon"], "lig": ayar["ad"],
                 "tarih": tarih.strftime("%Y-%m-%d"),
@@ -809,6 +915,8 @@ with sekme1:
                 "belirsizlik": res["belirsizlik"],
                 "yuksek_belirsizlik": res["yuksek_belirsizlik"],
                 "belirsizlik_str": bel_str,
+                "steam_str": steam_str,
+                "sakat_ozet": sakat_ozet,
                 "durum": "OYNA" if karar else "PAS",
                 "karar": karar,
                 "bahis_tl": round(karar["bahis_tl"], 1) if karar else 0.0,
@@ -901,6 +1009,7 @@ with sekme1:
                     "KG Var": x["kg_pct"],
                     "Çifte Şans": x["cs_pct"],
                     "Olası Skorlar": x["top_skor_str"],
+                    "Oran Hareketi": x["steam_str"],
                     "Piyasa Netliği": x["belirsizlik_str"],
                     "Model": x["veri_notu"],
                     "Sistem Kararı": x["karar_metni"],
@@ -985,12 +1094,30 @@ with sekme2:
                 s_oalt_arg = sc5.number_input("Sharp 2.5 ALT", min_value=1.01, value=round(oalt_in * 1.05, 2), step=0.05)
                 sharp_etiket = "Ayrı Sharp Çıpa"
 
+            st.markdown("**🏥 Manuel Kadro / Sakatlık / Rotasyon Etkisi** *(Son dakika eksik veya rotasyon haberlerini xG'ye anında yansıtın)*")
+            kadro_c1, kadro_c2 = st.columns(2)
+            manuel_ev_etki = kadro_c1.slider(
+                f"Ev ({ev_sec}) Kadro Etkisi (%)",
+                min_value=-15, max_value=10, value=0, step=1,
+                help="Önemli golcü/oyun kurucu eksikse -%5 ile -%12 arası seçebilirsiniz.",
+            )
+            manuel_dep_etki = kadro_c2.slider(
+                f"Deplasman ({dep_sec}) Kadro Etkisi (%)",
+                min_value=-15, max_value=10, value=0, step=1,
+                help="Önemli eksik veya rotasyon varsa -%5 ile -%12 arası seçebilirsiniz.",
+            )
+
             if st.button("🔍 Maçı Analiz Et", type="primary", width="stretch"):
                 if ev_sec == dep_sec:
                     st.error("Ev sahibi ve deplasman takımı aynı olamaz.")
                 else:
                     kgv_arg = okgv_in if okgv_in > 1.01 else np.nan
                     kgy_arg = okgy_in if okgy_in > 1.01 else np.nan
+                    sakat_m: dict[str, dict[str, Any]] | None = None
+                    if api_football_key:
+                        sakat_m, _ = cached_sakatlik_verisi(
+                            api_football_key, (secili_org,), lig_takimlari, avrupa_havuzu
+                        )
 
                     res = mac_analiz_motoru(
                         secili_org, ev_sec, dep_sec, pd.Timestamp(mac_tarihi),
@@ -1004,6 +1131,13 @@ with sekme2:
                         okg_var=kgv_arg, okg_yok=kgy_arg,
                         iddaa_iskonto_pct=0.0,
                         eksik_veri_engelle=False,
+                        dinamik_lig_kalite=dinamik_lig_kalite if clubelo_kullan else None,
+                        clubelo_haritasi=clubelo_haritasi if clubelo_kullan else None,
+                        understat_haritasi=understat_haritasi if understat_kullan else None,
+                        sakatlik_haritasi=sakat_m or None,
+                        manuel_ev_etki_pct=float(manuel_ev_etki),
+                        manuel_dep_etki_pct=float(manuel_dep_etki),
+                        meta_model=meta_modeller.get(secili_org) if (ml_meta_kullan and ayar_m["tip"] == "lig") else None,
                     )
 
                     if res.get("ms_marj_pct") is not None:
@@ -1016,9 +1150,13 @@ with sekme2:
                         else:
                             st.caption(f"📊 Girilen MS Büro Marjı (Overround / Vig): **%{marj_val:.2f}**")
 
+                    elo_sub = (
+                        f" | Elo: {res['ev_elo']:.0f} vs {res['dep_elo']:.0f}"
+                        if (res.get("ev_elo") is not None and res.get("dep_elo") is not None) else ""
+                    )
                     m1, m2, m3, m4 = st.columns(4)
                     m1.markdown(
-                        f'<div class="kpi-card"><div class="kpi-label">Beklenen Gol (xG)</div><div class="kpi-val">{res["ev_xg"]:.2f} - {res["dep_xg"]:.2f}</div><div class="kpi-sub">Pi-Rating: {res["ev_pi"]:+.2f} vs {res["dep_pi"]:+.2f}</div></div>',
+                        f'<div class="kpi-card"><div class="kpi-label">Beklenen Gol (xG)</div><div class="kpi-val">{res["ev_xg"]:.2f} - {res["dep_xg"]:.2f}</div><div class="kpi-sub">Pi: {res["ev_pi"]:+.2f} vs {res["dep_pi"]:+.2f}{elo_sub}</div></div>',
                         unsafe_allow_html=True,
                     )
                     m2.markdown(
@@ -1173,17 +1311,20 @@ with sekme4:
 
     if guc_secim == "AVRUPA_TOP":
         liste = []
+        kalite_ref = dinamik_lig_kalite if clubelo_kullan else LIG_KALITE_CARPANI
         for t, info in avrupa_takim_indeksi.items():
             h_ort = (info["ev_h"] + info["dep_h"]) / 2.0
             s_ort = (info["ev_s"] + info["dep_s"]) / 2.0
             pi_ort = (info["pi_ev"] + info["pi_dep"]) / 2.0
-            q = LIG_KALITE_CARPANI.get(info["lig"], 0.85)
+            q = kalite_ref.get(info["lig"], 0.85)
             avrupa_puani = (h_ort / max(s_ort, 1e-6)) * (q ** 1.5) * 100.0
             form_str = "".join(son5_form_haritasi.get(info["lig"], {}).get(t, [])) or "-"
+            elo_val = clubelo_takim_bul(t, clubelo_haritasi) if clubelo_haritasi else None
             liste.append({
                 "Takım": t, "Lig": info["lig_ad"], "Son 5": form_str,
                 "Hücum": round(h_ort, 2), "Savunma (Düşük İyi)": round(s_ort, 2),
                 "Pi-Rating": round(pi_ort, 2),
+                "ClubElo": round(elo_val, 0) if elo_val is not None else "-",
                 "Avrupa Güç Endeksi": round(avrupa_puani, 1),
             })
         if liste:
@@ -1248,6 +1389,53 @@ with sekme4:
             "Son Brier": v.get("son_brier") if v.get("son_brier") is not None else "-",
         })
     st.dataframe(pd.DataFrame(param_tablo), width="stretch", hide_index=True)
+
+    if meta_modeller:
+        st.markdown("#### 🤖 ML Meta-Model (L2 Stacking) Out-of-Sample Performansı")
+        st.caption(
+            "Her ligde L2-Regularized Multinomial Stacking modeli katı zamansal walk-forward ile eğitilir; "
+            "yalnızca out-of-sample Log-Loss'ta baz hibrit modeli geçerse otomatik aktif olur."
+        )
+        ml_satirlar = []
+        for k, mm in meta_modeller.items():
+            if k not in ONAYLI_LIGLER:
+                continue
+            ml_satirlar.append({
+                "Lig": f"{ONAYLI_LIGLER[k]['ikon']} {ONAYLI_LIGLER[k]['ad']}",
+                "Durum": f"✅ Aktif (%{int(mm.meta_agirlik * 100)} Ağırlık)" if mm.aktif else "⏸️ Pasif (Baz Daha İyi)",
+                "OOS Baz Log-Loss": mm.oos_base_ll if mm.oos_base_ll is not None else "-",
+                "OOS ML Log-Loss": mm.oos_meta_ll if mm.oos_meta_ll is not None else "-",
+                "OOS Piyasa Log-Loss": mm.oos_piyasa_ll if mm.oos_piyasa_ll is not None else "-",
+                "Eğitim Örneği": mm.ornek_sayisi,
+            })
+        st.dataframe(pd.DataFrame(ml_satirlar), width="stretch", hide_index=True)
+
+    if understat_haritasi:
+        st.markdown("#### 🎯 Understat Gerçek NPxG — Şans / Regresyon Radarı (Top 5 Lig)")
+        st.caption(
+            "Son 10 maçta gerçek golü ile penaltısız xG'si (NPxG) arasında en büyük sapma olan takımlar. "
+            "Yüksek (+) sapma aşırı verimlilik (düşüş riski), yüksek (-) sapma şanssızlık (toparlanma adayı) sinyali verir."
+        )
+        reg_liste = []
+        for l_kod, takim_sozluk in understat_haritasi.items():
+            l_ad = TUM_VERI_LIGLERI.get(l_kod, l_kod)
+            for t_ad, met in takim_sozluk.items():
+                net_sapma = round(met["sans_hucum_10"] + met["sans_savunma_10"], 2)
+                reg_liste.append({
+                    "Lig": l_ad,
+                    "Takım": t_ad,
+                    "Ort. NPxG (Atılan)": met["ort_npxg_att"],
+                    "Ort. NPxGA (Yenilen)": met["ort_npxg_con"],
+                    "Son 10 Hücum Sapması": met["sans_hucum_10"],
+                    "Son 10 Savunma Sapması": met["sans_savunma_10"],
+                    "Net Şans Sapması": net_sapma,
+                    "Yorum": "🔻 Düşüş Adayı" if net_sapma >= 3.0 else ("🔺 Toparlanma Adayı" if net_sapma <= -3.0 else "Dengeli"),
+                })
+        if reg_liste:
+            df_reg = pd.DataFrame(reg_liste)
+            df_reg["abs_s"] = df_reg["Net Şans Sapması"].abs()
+            df_reg = df_reg.sort_values("abs_s", ascending=False).drop(columns=["abs_s"]).head(20)
+            st.dataframe(df_reg, width="stretch", hide_index=True)
 
     gecmis = MODEL_PARAMS.get("gecmis", [])
     if gecmis:

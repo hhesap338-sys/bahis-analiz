@@ -346,6 +346,9 @@ def hibrit_olasilik_hesapla(
         "cs_12": float(p1 + p2),
         "top3_skor": top3_skor,
         "pd_ms": pd_ms,
+        "dc_ms1": float(ms1),
+        "dc_msx": float(msx),
+        "dc_ms2": float(ms2),
     }
 
 
@@ -444,19 +447,38 @@ def mac_analiz_motoru(
     ev_eslesti: bool = True,
     dep_eslesti: bool = True,
     eksik_veri_engelle: bool = True,
+    dinamik_lig_kalite: dict[str, float] | None = None,
+    clubelo_haritasi: dict[str, float] | None = None,
+    understat_haritasi: dict[str, dict[str, dict[str, float]]] | None = None,
+    sakatlik_haritasi: dict[str, dict[str, Any]] | None = None,
+    manuel_ev_etki_pct: float = 0.0,
+    manuel_dep_etki_pct: float = 0.0,
+    oran_hareketi: dict[str, Any] | None = None,
+    meta_model: Any | None = None,
 ) -> dict[str, Any]:
-    """Tek bir lig veya UEFA maçı için xG, hibrit olasılık, Value ve Kelly kararı üretir."""
+    """Tek bir lig veya UEFA maçı için xG, hibrit olasılık, dış sinyaller, ML Meta-Model ve Kelly kararı üretir."""
+    from quantbet.external_data import clubelo_takim_bul, elo_mac_olasilik, sakatlik_etkisi_hesapla
+    from quantbet.line_movement import steam_uyum_kontrolu
+    from quantbet.meta_model import meta_ozellik_vektoru
+
     ayar = tum_organizasyonlar[org_kod]
     rho = float(ayar["rho"])
     pi_payi = float(ayar.get("pi_payi", 0.18))
     sicaklik = float(ayar.get("sicaklik", 1.00))
     yorgunluk_katsayi = 0.015
+    ek_etiketler: list[str] = []
     veri_notu = f"Hibrit (Poisson+Pi) • {sharp_kaynak}"
     eksik_eslesme = not (ev_eslesti and dep_eslesti)
 
     ev_form: list[str] = []
     dep_form: list[str] = []
     ev_pi, dep_pi = 0.0, 0.0
+    ev_lig_kod: str | None = org_kod if ayar["tip"] == "lig" else None
+    dep_lig_kod: str | None = org_kod if ayar["tip"] == "lig" else None
+
+    kalite_sozluk = dinamik_lig_kalite if dinamik_lig_kalite else LIG_KALITE_CARPANI
+    ev_elo = clubelo_takim_bul(ev_takim, clubelo_haritasi) if clubelo_haritasi else None
+    dep_elo = clubelo_takim_bul(dep_takim, clubelo_haritasi) if clubelo_haritasi else None
 
     if ayar["tip"] == "lig":
         if org_kod not in lig_modelleri:
@@ -489,11 +511,13 @@ def mac_analiz_motoru(
         dep_bilgi = avrupa_takim_indeksi.get(dep_takim)
         d_ev, d_dep = 7.0, 7.0
         if ev_bilgi:
+            ev_lig_kod = ev_bilgi["lig"]
             sm_ev = son_mac_haritasi.get(ev_bilgi["lig"], {})
             ev_form = son5_form_haritasi.get(ev_bilgi["lig"], {}).get(ev_takim, [])
             ev_pi = float(ev_bilgi.get("pi_ev", 0.0))
             d_ev = dinlenme_gunu_hesapla(tarih, sm_ev.get(ev_takim))
         if dep_bilgi:
+            dep_lig_kod = dep_bilgi["lig"]
             sm_dep = son_mac_haritasi.get(dep_bilgi["lig"], {})
             dep_form = son5_form_haritasi.get(dep_bilgi["lig"], {}).get(dep_takim, [])
             dep_pi = float(dep_bilgi.get("pi_dep", 0.0))
@@ -501,13 +525,20 @@ def mac_analiz_motoru(
 
         ev_h, ev_s = (ev_bilgi["ev_h"], ev_bilgi["ev_s"]) if ev_bilgi else (1.0, 1.0)
         dep_h, dep_s = (dep_bilgi["dep_h"], dep_bilgi["dep_s"]) if dep_bilgi else (1.0, 1.0)
-        q_ev = LIG_KALITE_CARPANI.get(ev_bilgi["lig"], 0.84) if ev_bilgi else 0.84
-        q_dep = LIG_KALITE_CARPANI.get(dep_bilgi["lig"], 0.84) if dep_bilgi else 0.84
+        q_ev = kalite_sozluk.get(ev_bilgi["lig"], 0.84) if ev_bilgi else 0.84
+        q_dep = kalite_sozluk.get(dep_bilgi["lig"], 0.84) if dep_bilgi else 0.84
 
         ev_pi = ev_pi + (q_ev - 1.0) * 1.6
         dep_pi = dep_pi + (q_dep - 1.0) * 1.6
 
-        kalite_farki = (q_ev / q_dep) ** 0.75
+        # ClubElo varsa UEFA çapraz-lig kalite farkını canlı Elo ile güçlendir
+        if ev_elo is not None and dep_elo is not None:
+            elo_carpan = float(np.clip(10.0 ** ((ev_elo - dep_elo) / 1400.0), 0.72, 1.40))
+            kalite_farki = 0.50 * ((q_ev / q_dep) ** 0.75) + 0.50 * elo_carpan
+            ek_etiketler.append("ClubElo")
+        else:
+            kalite_farki = (q_ev / q_dep) ** 0.75
+
         dinlenme_fark = float(np.clip((d_ev - d_dep) * yorgunluk_katsayi, -0.05, 0.05))
 
         ev_xg = float(np.clip(ev_h * dep_s * 1.56 * kalite_farki * (1.0 + dinlenme_fark), 0.35, 3.80))
@@ -525,6 +556,39 @@ def mac_analiz_motoru(
             eksik_eslesme = True
             veri_notu = "⚠️ Dış Lig (Piyasa %85)"
 
+    # 1) Understat Gerçek NPxG Harmanlama (Top 5 lig için mevcutsa)
+    npxg_kullanildi = False
+    if understat_haritasi and ev_lig_kod and dep_lig_kod:
+        u_ev = understat_haritasi.get(ev_lig_kod, {}).get(ev_takim)
+        u_dep = understat_haritasi.get(dep_lig_kod, {}).get(dep_takim)
+        if u_ev and u_dep:
+            u_ev_xg = 0.55 * u_ev["ev_npxg_att"] + 0.45 * u_dep["dep_npxg_con"]
+            u_dep_xg = 0.55 * u_dep["dep_npxg_att"] + 0.45 * u_ev["ev_npxg_con"]
+            ev_xg = float(np.clip(0.60 * ev_xg + 0.40 * u_ev_xg, 0.25, 4.00))
+            dep_xg = float(np.clip(0.60 * dep_xg + 0.40 * u_dep_xg, 0.20, 3.80))
+            npxg_kullanildi = True
+            ek_etiketler.append("NPxG")
+
+    # 2) Sakatlık / Cezalı (API-Football) + Manuel Kadro Etkisi
+    ev_sakat_bilgi = sakatlik_haritasi.get(ev_takim) if sakatlik_haritasi else None
+    dep_sakat_bilgi = sakatlik_haritasi.get(dep_takim) if sakatlik_haritasi else None
+    ev_sakat_sayisi = int(ev_sakat_bilgi["sayisi"]) if ev_sakat_bilgi else 0
+    dep_sakat_sayisi = int(dep_sakat_bilgi["sayisi"]) if dep_sakat_bilgi else 0
+
+    if ev_sakat_sayisi >= 2 or dep_sakat_sayisi >= 2:
+        eh_c, es_c = sakatlik_etkisi_hesapla(ev_sakat_sayisi)
+        dh_c, ds_c = sakatlik_etkisi_hesapla(dep_sakat_sayisi)
+        ev_xg = float(np.clip(ev_xg * eh_c * ds_c, 0.25, 4.00))
+        dep_xg = float(np.clip(dep_xg * dh_c * es_c, 0.20, 3.80))
+        ek_etiketler.append(f"Sakat({ev_sakat_sayisi}-{dep_sakat_sayisi})")
+
+    if abs(manuel_ev_etki_pct) > 0.0 or abs(manuel_dep_etki_pct) > 0.0:
+        ev_m = float(np.clip(1.0 + manuel_ev_etki_pct / 100.0, 0.80, 1.20))
+        dep_m = float(np.clip(1.0 + manuel_dep_etki_pct / 100.0, 0.80, 1.20))
+        ev_xg = float(np.clip(ev_xg * ev_m, 0.25, 4.00))
+        dep_xg = float(np.clip(dep_xg * dep_m, 0.20, 3.80))
+        ek_etiketler.append("KadroAyarı")
+
     s_o1 = sharp_o1 if sharp_o1 is not None else o1
     s_ox = sharp_ox if sharp_ox is not None else ox
     s_o2 = sharp_o2 if sharp_o2 is not None else o2
@@ -537,6 +601,45 @@ def mac_analiz_motoru(
         ev_pi=ev_pi, dep_pi=dep_pi, pi_payi=pi_payi, sicaklik=sicaklik,
         okg_var=okg_var, okg_yok=okg_yok,
     )
+
+    # 3) UEFA'da ClubElo olasılık katmanı (%12 ağırlık)
+    if ayar["tip"] == "uefa" and ev_elo is not None and dep_elo is not None:
+        e1, ex, e2 = elo_mac_olasilik(ev_elo, dep_elo)
+        p1_y = 0.88 * ol["p1"] + 0.12 * e1
+        px_y = 0.88 * ol["px"] + 0.12 * ex
+        p2_y = 0.88 * ol["p2"] + 0.12 * e2
+        tot = p1_y + px_y + p2_y
+        ol["p1"], ol["px"], ol["p2"] = float(p1_y / tot), float(px_y / tot), float(p2_y / tot)
+        ol["cs_1x"] = float(ol["p1"] + ol["px"])
+        ol["cs_x2"] = float(ol["px"] + ol["p2"])
+        ol["cs_12"] = float(ol["p1"] + ol["p2"])
+
+    # 4) ML Meta-Model (L2 Stacking) harmanlama — yalnızca OOS'ta onaylandıysa aktif!
+    meta_kullanildi = False
+    if meta_model is not None and getattr(meta_model, "aktif", False) and ol.get("pd_ms") is not None:
+        pd_ms = ol["pd_ms"]
+        feat = meta_ozellik_vektoru(
+            ol["dc_ms1"], ol["dc_msx"], ol["dc_ms2"],
+            ev_pi, dep_pi,
+            float(pd_ms[0]), float(pd_ms[1]), float(pd_ms[2]),
+            ev_form, dep_form, d_ev, d_dep, ev_xg, dep_xg,
+        )
+        m_probs = meta_model.predict_proba(feat)
+        if m_probs is not None:
+            w_m = float(getattr(meta_model, "meta_agirlik", 0.20))
+            p1_m = (1.0 - w_m) * ol["p1"] + w_m * float(m_probs[0])
+            px_m = (1.0 - w_m) * ol["px"] + w_m * float(m_probs[1])
+            p2_m = (1.0 - w_m) * ol["p2"] + w_m * float(m_probs[2])
+            tot_m = p1_m + px_m + p2_m
+            ol["p1"], ol["px"], ol["p2"] = float(p1_m / tot_m), float(px_m / tot_m), float(p2_m / tot_m)
+            ol["cs_1x"] = float(ol["p1"] + ol["px"])
+            ol["cs_x2"] = float(ol["px"] + ol["p2"])
+            ol["cs_12"] = float(ol["p1"] + ol["p2"])
+            meta_kullanildi = True
+            ek_etiketler.append(f"ML%{int(w_m * 100)}")
+
+    if ek_etiketler:
+        veri_notu = f"{veri_notu} [{' + '.join(ek_etiketler)}]"
 
     yuksek_belirsizlik = belirsizlik >= 1.80
     kelly_guven_carpani = 0.65 if yuksek_belirsizlik else (0.85 if belirsizlik >= 1.20 else 1.0)
@@ -555,26 +658,34 @@ def mac_analiz_motoru(
             for etiket, olas, oran in [("MS 1", ol["p1"], ef_o1), ("MS X", ol["px"], ef_ox), ("MS 2", ol["p2"], ef_o2)]:
                 deger = (olas * oran) - 1.0
                 if 0.05 <= deger <= 0.22 and 1.45 <= oran <= 2.75:
-                    kelly_tl = kelly_bahis_hesapla(kasa, deger, oran, kelly_guven_carpani=kelly_guven_carpani)
+                    steam_c, steam_not = steam_uyum_kontrolu(etiket, oran_hareketi)
+                    kelly_tl = kelly_bahis_hesapla(
+                        kasa, deger, oran, kelly_guven_carpani=min(1.0, kelly_guven_carpani * steam_c)
+                    )
                     oneriler.append({
                         "secim": etiket,
                         "oran": float(oran),
                         "adil": 1.0 / max(olas, 1e-6),
                         "value": deger * 100.0,
                         "bahis_tl": kelly_tl,
+                        "steam_not": steam_not,
                     })
 
         if "AU" in ayar["aktif"] and not pd.isna(ef_oust) and not pd.isna(ef_oalt):
             for etiket, olas, oran in [("2.5 ÜST", ol["pust"], ef_oust), ("2.5 ALT", ol["palt"], ef_oalt)]:
                 deger = (olas * oran) - 1.0
                 if 0.04 <= deger <= 0.22 and 1.50 <= oran <= 2.50:
-                    kelly_tl = kelly_bahis_hesapla(kasa, deger, oran, kelly_guven_carpani=kelly_guven_carpani)
+                    steam_c, steam_not = steam_uyum_kontrolu(etiket, oran_hareketi)
+                    kelly_tl = kelly_bahis_hesapla(
+                        kasa, deger, oran, kelly_guven_carpani=min(1.0, kelly_guven_carpani * steam_c)
+                    )
                     oneriler.append({
                         "secim": etiket,
                         "oran": float(oran),
                         "adil": 1.0 / max(olas, 1e-6),
                         "value": deger * 100.0,
                         "bahis_tl": kelly_tl,
+                        "steam_not": steam_not,
                     })
 
         if not pd.isna(ef_kg_var) and not pd.isna(ef_kg_yok) and ef_kg_var > 1.01 and ef_kg_yok > 1.01:
@@ -588,6 +699,7 @@ def mac_analiz_motoru(
                         "adil": 1.0 / max(olas, 1e-6),
                         "value": deger * 100.0,
                         "bahis_tl": kelly_tl,
+                        "steam_not": None,
                     })
 
     karar = max(oneriler, key=lambda x: x["value"]) if oneriler else None
@@ -601,6 +713,13 @@ def mac_analiz_motoru(
         "dep_form": dep_form,
         "ev_pi": ev_pi,
         "dep_pi": dep_pi,
+        "ev_elo": ev_elo,
+        "dep_elo": dep_elo,
+        "npxg_kullanildi": npxg_kullanildi,
+        "meta_kullanildi": meta_kullanildi,
+        "ev_sakat": ev_sakat_bilgi,
+        "dep_sakat": dep_sakat_bilgi,
+        "oran_hareketi": oran_hareketi,
         "belirsizlik": belirsizlik,
         "yuksek_belirsizlik": yuksek_belirsizlik,
         "eksik_eslesme": eksik_eslesme,

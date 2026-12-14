@@ -10,9 +10,12 @@ bahis-analiz/
 │   ├── config.py        # Dinamik sezon üretimi, lig/UEFA yapılandırması, normalize takım eşleştirme
 │   ├── math_engine.py   # Vektörleştirilmiş İteratif Güç Motoru, Dixon-Coles (10×10), Pi-Rating, Power Devig, Kelly & Portföy Riski
 │   ├── data_loader.py   # Retry/backoff destekli HTTP oturumu, Football-Data & The Odds API istemcileri
+│   ├── external_data.py # Ücretsiz dış katmanlar: ClubElo, Understat gerçek NPxG (Top 5), API-Football sakatlık/cezalı
+│   ├── line_movement.py # Oran hareketi (Opening vs Latest / Sharp Steam) takipçisi
+│   ├── meta_model.py    # Katı OOS doğrulamalı L2-Regularized Multinomial Logistic Stacking (ML Meta-Model)
 │   └── backtest.py      # Gerçek Expanding Walk-Forward simülasyonu, Yield, Max Drawdown, CLV ve Pinnacle Benchmark
 ├── tests/
-│   └── test_quantbet.py # Çekirdek matematik, eşleştirme, risk ve backtest birim testleri
+│   └── test_quantbet.py # Çekirdek matematik, dış veri, oran hareketi, ML ve backtest birim testleri
 ├── app.py               # Streamlit arayüzü (Canlı Bülten, Manuel İddaa Hesaplayıcı, Tahmin Karnesi, Güç Endeksi)
 ├── optimize.py          # Sıfır veri sızıntılı (Strict OOS) haftalık Auto-ML kalibrasyonu
 ├── model_params.json    # Kalibre edilmiş lig parametreleri ve haftalık geçmiş
@@ -48,6 +51,7 @@ The Odds API anahtarını yerel ortamda `.streamlit/secrets.toml` içine ekleyeb
 
 ```toml
 ODDS_API_KEY = "YOUR_API_KEY"
+API_FOOTBALL_KEY = "OPTIONAL_FREE_100_REQ_DAY_KEY"
 ```
 
 ### Testleri ve Manuel Kalibrasyonu Çalıştırma
