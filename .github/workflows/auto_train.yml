@@ -23,8 +23,11 @@ jobs:
 
       - name: Kutuphaneleri yukle
         run: |
-          pip install --upgrade pip
+          python -m pip install --upgrade pip
           pip install numpy pandas scipy requests
+
+      - name: Cekirdek birim testlerini dogrula
+        run: python -m unittest discover -s tests -v
 
       - name: Modeli yeniden kalibre et
         run: python optimize.py
