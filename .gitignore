@@ -13,6 +13,7 @@ env/
 .env
 .env.*
 odds_history.json
+bet_ledger.json
 
 # OS / IDE
 .DS_Store

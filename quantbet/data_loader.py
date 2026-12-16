@@ -19,10 +19,11 @@ logger = logging.getLogger(__name__)
 
 GEREKLI_SUTUNLAR: list[str] = [
     "Date", "HomeTeam", "AwayTeam", "FTHG", "FTAG", "HTHG", "HTAG",
-    "HS", "AS", "HST", "AST", "HC", "AC", "HR", "AR",
+    "Referee", "HS", "AS", "HST", "AST", "HF", "AF", "HC", "AC", "HY", "AY", "HR", "AR",
     "B365H", "B365D", "B365A", "AvgH", "AvgD", "AvgA",
     "PSH", "PSD", "PSA",
     "B365>2.5", "B365<2.5", "Avg>2.5", "Avg<2.5", "P>2.5", "P<2.5",
+    "AHh", "PAHH", "PAHA", "AvgAHH", "AvgAHA", "B365AHH", "B365AHA",
 ]
 
 
@@ -95,6 +96,9 @@ def tek_lig_indir(
         "Sharp2": df["PSA"].fillna(df["AvgA"]).fillna(df["B365A"]),
         "SharpUst": df["P>2.5"].fillna(df["Avg>2.5"]).fillna(df["B365>2.5"]),
         "SharpAlt": df["P<2.5"].fillna(df["Avg<2.5"]).fillna(df["B365<2.5"]),
+        "SharpAHh": df["AHh"],
+        "SharpAHH": df["PAHH"].fillna(df["AvgAHH"]).fillna(df["B365AHH"]),
+        "SharpAHA": df["PAHA"].fillna(df["AvgAHA"]).fillna(df["B365AHA"]),
     })
     df = pd.concat([df, oran_df], axis=1)
 

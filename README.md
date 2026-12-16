@@ -12,6 +12,9 @@ bahis-analiz/
 │   ├── data_loader.py   # Retry/backoff destekli HTTP oturumu, Football-Data & The Odds API istemcileri
 │   ├── external_data.py # Ücretsiz dış katmanlar: ClubElo, Understat gerçek NPxG (Top 5), API-Football sakatlık/cezalı
 │   ├── line_movement.py # Oran hareketi (Opening vs Latest / Sharp Steam) takipçisi
+│   ├── markets.py       # Genişletilmiş piyasalar: Asya Handikap, 1.5/3.5 Alt-Üst, Takım Golleri, İY, Korner & Kart, Skor Isı Haritası
+│   ├── context_analytics.py # Canlı Lig Puan Durumu, Motivasyon (Stakes), H2H geçmişi ve "Neden Bu Tahmin?" açıklanabilirliği
+│   ├── risk_lab.py      # Kalibrasyon Eğrisi (ECE), Oran Bandı Kârlılığı, Monte Carlo, Kombine EV ve Kişisel Bahis Defteri
 │   ├── meta_model.py    # Katı OOS doğrulamalı L2-Regularized Multinomial Logistic Stacking (ML Meta-Model)
 │   └── backtest.py      # Gerçek Expanding Walk-Forward simülasyonu, Yield, Max Drawdown, CLV ve Pinnacle Benchmark
 ├── tests/

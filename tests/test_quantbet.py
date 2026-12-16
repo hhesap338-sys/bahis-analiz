@@ -13,6 +13,12 @@ import pandas as pd
 
 from quantbet.backtest import gercek_walk_forward_karne, walk_forward_skorla
 from quantbet.config import dinamik_sezonlar, isim_normalize_et, takim_eslestir
+from quantbet.context_analytics import (
+    aciklanabilirlik_parcala,
+    h2h_analizi,
+    motivasyon_analizi,
+    puan_durumu_hesapla,
+)
 from quantbet.external_data import (
     clubelo_csv_ayristir,
     clubelo_takim_bul,
@@ -21,6 +27,12 @@ from quantbet.external_data import (
     understat_teams_json_ayristir,
 )
 from quantbet.line_movement import oran_hareketi_guncelle_ve_analiz, steam_uyum_kontrolu
+from quantbet.markets import (
+    asya_handikap_sonuc,
+    genisletilmis_piyasalar_hesapla,
+    korner_ve_kart_tahmini,
+    lig_iy_gol_payi_hesapla,
+)
 from quantbet.math_engine import (
     buro_marji_hesapla,
     dixon_coles_matrisi,
@@ -35,6 +47,13 @@ from quantbet.math_engine import (
     winsorize_gol,
 )
 from quantbet.meta_model import MetaStackingModel, meta_ozellik_vektoru
+from quantbet.risk_lab import (
+    bahis_defteri_ozeti,
+    kalibrasyon_egri_hesapla,
+    kombine_ev_hesapla,
+    monte_carlo_simulasyon,
+    oran_bandi_analizi,
+)
 
 
 def _sentetik_lig_df(n_mac: int = 240, seed: int = 42) -> pd.DataFrame:
@@ -66,6 +85,8 @@ def _sentetik_lig_df(n_mac: int = 240, seed: int = 42) -> pd.DataFrame:
             "AST": 3.0,
             "HC": 5.0,
             "AC": 4.0,
+            "HY": 2.0,
+            "AY": 2.0,
             "HR": 0.0,
             "AR": 0.0,
             "O1": 2.05,
@@ -300,6 +321,92 @@ class TestFreeSignalLayers(unittest.TestCase):
             probs = mm.predict_proba(feat)
             self.assertIsNotNone(probs)
             self.assertAlmostEqual(float(np.sum(probs)), 1.0, places=5)
+
+
+class TestExtendedMarketsContextAndRiskLab(unittest.TestCase):
+    def test_asya_handikap_ve_genisletilmis_piyasalar(self) -> None:
+        mat = dixon_coles_matrisi(1.9, 1.1, rho=-0.07, max_gol=10)
+        dnb = asya_handikap_sonuc(mat, 0.0)
+        self.assertAlmostEqual(dnb["ev_kazan"] + dnb["iade"] + dnb["dep_kazan"], 1.0, places=3)
+        self.assertGreater(dnb["ev_efektif_p"], 0.5)
+
+        q_line = asya_handikap_sonuc(mat, -0.25)
+        self.assertAlmostEqual(q_line["ev_kazan"] + q_line["iade"] + q_line["dep_kazan"], 1.0, places=3)
+
+        gp = genisletilmis_piyasalar_hesapla(mat, 1.9, 1.1)
+        self.assertEqual(gp["skor_heatmap"].shape, (6, 6))
+        self.assertAlmostEqual(gp["alt_ust"]["1.5 ÜST"]["p"] + gp["alt_ust"]["1.5 ALT"]["p"], 1.0, places=5)
+        iy = gp["ilk_yari"]
+        self.assertAlmostEqual(iy["iy_1"] + iy["iy_x"] + iy["iy_2"], 1.0, places=5)
+
+    def test_korner_kart_puan_durumu_motivasyon_ve_h2h(self) -> None:
+        df = _sentetik_lig_df(200, seed=11)
+        iy_ev, iy_dep = lig_iy_gol_payi_hesapla(df)
+        self.assertGreaterEqual(iy_ev, 0.36)
+        self.assertLessEqual(iy_dep, 0.50)
+
+        kk = korner_ve_kart_tahmini(df, "Takim_0", "Takim_1")
+        self.assertTrue(kk["korner_mevcut"])
+        self.assertTrue(kk["kart_mevcut"])
+        self.assertGreater(kk["bek_toplam_korner"], 5.0)
+        self.assertGreater(kk["bek_toplam_kart"], 2.0)
+
+        puan_df = puan_durumu_hesapla(df)
+        self.assertEqual(len(puan_df), 10)
+        self.assertEqual(int(puan_df.iloc[0]["Sıra"]), 1)
+
+        mot = motivasyon_analizi("Takim_0", "Takim_9", puan_df)
+        self.assertTrue(mot["mevcut"])
+        self.assertGreaterEqual(mot["ev_xg_carpan"], 0.97)
+        self.assertLessEqual(mot["ev_xg_carpan"], 1.03)
+
+        h2h = h2h_analizi(df, "Takim_0", "Takim_1")
+        self.assertGreaterEqual(h2h["mac_sayisi"], 1)
+
+        ol = hibrit_olasilik_hesapla(1.8, 1.1, -0.07, 0.50, 1.95, 3.40, 3.90, 1.85, 1.95)
+        acik = aciklanabilirlik_parcala({**ol, "ev_pi": 0.5, "dep_pi": -0.2, "d_ev": 7.0, "d_dep": 3.0})
+        self.assertGreaterEqual(len(acik["katmanlar"]), 3)
+        self.assertGreaterEqual(len(acik["nedenler"]), 1)
+
+    def test_kalibrasyon_monte_carlo_kombine_ve_defter(self) -> None:
+        df = _sentetik_lig_df(240, seed=19)
+        ayar = {
+            "decay_gun": 0.0036, "xg_payi": 0.55, "piyasa_payi": 0.50,
+            "rho": -0.07, "prior_mac": 7.0, "pi_payi": 0.18, "sicaklik": 1.00,
+        }
+        kal, ece = kalibrasyon_egri_hesapla(df, ayar, mac_sayisi=60, retrain_adim=20)
+        self.assertGreater(len(kal), 0)
+        self.assertIsNotNone(ece)
+
+        bant, piyasa = oran_bandi_analizi([
+            {"oran": 1.65, "secim": "MS 1", "bahis": 20.0, "tuttu": True, "net": 13.0},
+            {"oran": 2.25, "secim": "2.5 ÜST", "bahis": 20.0, "tuttu": False, "net": -20.0},
+        ])
+        self.assertEqual(len(bant), 2)
+        self.assertEqual(len(piyasa), 2)
+
+        mc = monte_carlo_simulasyon(1000.0, bahis_sayisi=100, ort_oran=2.0, beklenen_edge_pct=5.0, senaryo_sayisi=500)
+        self.assertGreater(mc["medyan_kasa"], 1000.0)
+        self.assertEqual(len(mc["egri_df"]), 101)
+
+        komb = kombine_ev_hesapla([
+            {"oran": 2.0, "olasilik": 0.55, "marj_pct": 8.0},
+            {"oran": 2.0, "olasilik": 0.55, "marj_pct": 8.0},
+        ], kasa=1000.0)
+        self.assertAlmostEqual(komb["toplam_oran"], 4.0)
+        self.assertGreater(komb["ev_pct"], 15.0)
+        self.assertGreater(komb["bilesik_marj_pct"], 16.0)
+
+        oz = bahis_defteri_ozeti([
+            {"oran": 2.0, "kapanis_oran": 1.90, "bahis": 50.0, "durum": "TUTTU"},
+            {"oran": 1.8, "kapanis_oran": 1.85, "bahis": 50.0, "durum": "TUTMADI"},
+            {"oran": 2.1, "kapanis_oran": None, "bahis": 25.0, "durum": "BEKLIYOR"},
+        ], baslangic_kasa=1000.0)
+        self.assertEqual(oz["tutan"], 1)
+        self.assertEqual(oz["tutmaz"], 1)
+        self.assertEqual(oz["bekleyen"], 1)
+        self.assertAlmostEqual(oz["net_kar"], 0.0)
+        self.assertIsNotNone(oz["ort_clv_pct"])
 
 
 if __name__ == "__main__":

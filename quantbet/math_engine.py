@@ -349,6 +349,7 @@ def hibrit_olasilik_hesapla(
         "dc_ms1": float(ms1),
         "dc_msx": float(msx),
         "dc_ms2": float(ms2),
+        "matris": matris,
     }
 
 
@@ -455,10 +456,14 @@ def mac_analiz_motoru(
     manuel_dep_etki_pct: float = 0.0,
     oran_hareketi: dict[str, Any] | None = None,
     meta_model: Any | None = None,
+    puan_tablosu: pd.DataFrame | None = None,
+    iy_gol_payi: tuple[float, float] = (0.44, 0.43),
 ) -> dict[str, Any]:
     """Tek bir lig veya UEFA maçı için xG, hibrit olasılık, dış sinyaller, ML Meta-Model ve Kelly kararı üretir."""
+    from quantbet.context_analytics import motivasyon_analizi
     from quantbet.external_data import clubelo_takim_bul, elo_mac_olasilik, sakatlik_etkisi_hesapla
     from quantbet.line_movement import steam_uyum_kontrolu
+    from quantbet.markets import genisletilmis_piyasalar_hesapla
     from quantbet.meta_model import meta_ozellik_vektoru
 
     ayar = tum_organizasyonlar[org_kod]
@@ -582,6 +587,19 @@ def mac_analiz_motoru(
         dep_xg = float(np.clip(dep_xg * dh_c * es_c, 0.20, 3.80))
         ek_etiketler.append(f"Sakat({ev_sakat_sayisi}-{dep_sakat_sayisi})")
 
+    # 2b) Lig Puan Durumu & Motivasyon (Stakes) Katmanı
+    motivasyon = (
+        motivasyon_analizi(ev_takim, dep_takim, puan_tablosu)
+        if (ayar["tip"] == "lig" and puan_tablosu is not None and not puan_tablosu.empty)
+        else {"mevcut": False}
+    )
+    if motivasyon.get("mevcut") and (
+        motivasyon.get("ev_xg_carpan", 1.0) != 1.0 or motivasyon.get("dep_xg_carpan", 1.0) != 1.0
+    ):
+        ev_xg = float(np.clip(ev_xg * float(motivasyon["ev_xg_carpan"]), 0.25, 4.00))
+        dep_xg = float(np.clip(dep_xg * float(motivasyon["dep_xg_carpan"]), 0.20, 3.80))
+        ek_etiketler.append("Motivasyon")
+
     if abs(manuel_ev_etki_pct) > 0.0 or abs(manuel_dep_etki_pct) > 0.0:
         ev_m = float(np.clip(1.0 + manuel_ev_etki_pct / 100.0, 0.80, 1.20))
         dep_m = float(np.clip(1.0 + manuel_dep_etki_pct / 100.0, 0.80, 1.20))
@@ -704,6 +722,9 @@ def mac_analiz_motoru(
 
     karar = max(oneriler, key=lambda x: x["value"]) if oneriler else None
     ms_marj = buro_marji_hesapla([o1, ox, o2])
+    genis_piyasalar = genisletilmis_piyasalar_hesapla(
+        ol["matris"], ev_xg, dep_xg, iy_ev_oran=iy_gol_payi[0], iy_dep_oran=iy_gol_payi[1]
+    )
     return {
         "ev_xg": ev_xg,
         "dep_xg": dep_xg,
@@ -719,6 +740,8 @@ def mac_analiz_motoru(
         "meta_kullanildi": meta_kullanildi,
         "ev_sakat": ev_sakat_bilgi,
         "dep_sakat": dep_sakat_bilgi,
+        "motivasyon": motivasyon,
+        "genis_piyasalar": genis_piyasalar,
         "oran_hareketi": oran_hareketi,
         "belirsizlik": belirsizlik,
         "yuksek_belirsizlik": yuksek_belirsizlik,

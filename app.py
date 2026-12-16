@@ -18,6 +18,11 @@ from quantbet.config import (
     ogrenilen_parametreleri_yukle,
     organizasyonlari_olustur,
 )
+from quantbet.context_analytics import (
+    aciklanabilirlik_parcala,
+    h2h_analizi,
+    puan_durumu_hesapla,
+)
 from quantbet.data_loader import (
     fikstur_cek_football_data,
     fikstur_cek_odds_api,
@@ -30,6 +35,7 @@ from quantbet.external_data import (
     understat_tum_ligler_cek,
 )
 from quantbet.line_movement import _mac_anahtari, oran_hareketi_guncelle_ve_analiz
+from quantbet.markets import korner_ve_kart_tahmini, lig_iy_gol_payi_hesapla
 from quantbet.math_engine import (
     iteratif_katsayi_hesapla,
     mac_analiz_motoru,
@@ -37,6 +43,15 @@ from quantbet.math_engine import (
     portfoy_risk_olcekle,
 )
 from quantbet.meta_model import MetaStackingModel
+from quantbet.risk_lab import (
+    bahis_defteri_kaydet,
+    bahis_defteri_ozeti,
+    bahis_defteri_yukle,
+    kalibrasyon_egri_hesapla,
+    kombine_ev_hesapla,
+    monte_carlo_simulasyon,
+    oran_bandi_analizi,
+)
 
 # ==========================================================
 # SAYFA AYARLARI
@@ -258,6 +273,13 @@ def sistem_verilerini_yukle_ve_egit(model_params_imza: str) -> dict[str, Any]:
     understat_haritasi = understat_tum_ligler_cek(lig_takimlari)
 
     meta_modeller: dict[str, MetaStackingModel] = {}
+    lig_puan_tablolari: dict[str, pd.DataFrame] = {}
+    lig_iy_paylari: dict[str, tuple[float, float]] = {}
+
+    for kod, df_l in lig_verileri.items():
+        lig_puan_tablolari[kod] = puan_durumu_hesapla(df_l)
+        lig_iy_paylari[kod] = lig_iy_gol_payi_hesapla(df_l)
+
     for kod in ONAYLI_LIGLER.keys():
         if kod in lig_verileri:
             mm = MetaStackingModel(reg_lambda=2.5).egit_walk_forward(
@@ -280,7 +302,58 @@ def sistem_verilerini_yukle_ve_egit(model_params_imza: str) -> dict[str, Any]:
         "clubelo_aktif": clubelo_aktif,
         "understat_haritasi": understat_haritasi,
         "meta_modeller": meta_modeller,
+        "lig_puan_tablolari": lig_puan_tablolari,
+        "lig_iy_paylari": lig_iy_paylari,
     }
+
+
+@st.cache_data(ttl=21600, show_spinner=False)
+def cached_kalibrasyon(
+    lig_kodu: str,
+    _df_lig: pd.DataFrame,
+    mac_sayisi: int = 100,
+) -> tuple[list[dict[str, Any]], float | None]:
+    return kalibrasyon_egri_hesapla(_df_lig, ONAYLI_LIGLER[lig_kodu], mac_sayisi=mac_sayisi)
+
+
+def skor_heatmap_html(heatmap: np.ndarray, ev_ad: str, dep_ad: str) -> str:
+    """0-5 x 0-5 skor olasılığı matrisini koyu tema ısı haritası (HTML tablo) olarak üretir."""
+    max_val = max(float(np.max(heatmap)), 1.0)
+    baslik_cols = "".join(
+        f'<th style="padding:5px 8px;color:#94a3b8;font-size:0.75rem;">{c}</th>'
+        for c in range(heatmap.shape[1])
+    )
+    satirlar_html = []
+    for r in range(heatmap.shape[0]):
+        hucreler = [f'<th style="padding:5px 8px;color:#94a3b8;font-size:0.75rem;">{r}</th>']
+        for c in range(heatmap.shape[1]):
+            val = float(heatmap[r, c])
+            yogunluk = min(1.0, val / max_val)
+            alpha = 0.08 + 0.72 * yogunluk
+            bg = f"rgba(16, 185, 129, {alpha:.2f})" if r > c else (
+                f"rgba(100, 116, 139, {alpha:.2f})" if r == c else f"rgba(59, 130, 246, {alpha:.2f})"
+            )
+            txt_color = "#ffffff" if yogunluk > 0.35 else "#cbd5e1"
+            hucreler.append(
+                f'<td style="background:{bg};color:{txt_color};text-align:center;'
+                f'padding:6px 8px;border-radius:6px;font-size:0.76rem;font-weight:700;">'
+                f'%{val:.1f}</td>'
+            )
+        satirlar_html.append("<tr>" + "".join(hucreler) + "</tr>")
+
+    return (
+        '<div class="market-box">'
+        f'<div style="font-size:0.82rem;color:#94a3b8;font-weight:700;margin-bottom:8px;">'
+        f'🌡️ SKOR OLASILIĞI ISI HARİTASI (Satır: {html.escape(ev_ad)} | Sütun: {html.escape(dep_ad)})'
+        '</div>'
+        '<table style="width:100%;border-collapse:separate;border-spacing:4px;">'
+        f'<thead><tr><th style="color:#64748b;font-size:0.72rem;">E\\D</th>{baslik_cols}</tr></thead>'
+        f'<tbody>{"".join(satirlar_html)}</tbody>'
+        '</table>'
+        '<div style="font-size:0.72rem;color:#64748b;margin-top:6px;">'
+        'Yeşil: Ev Galibiyeti &nbsp;|&nbsp; Gri: Beraberlik &nbsp;|&nbsp; Mavi: Deplasman Galibiyeti'
+        '</div></div>'
+    )
 
 
 @st.cache_data(ttl=7200, show_spinner=False)
@@ -669,6 +742,8 @@ dinamik_lig_kalite = sistem["dinamik_lig_kalite"]
 clubelo_aktif = sistem["clubelo_aktif"]
 understat_haritasi = sistem["understat_haritasi"]
 meta_modeller = sistem["meta_modeller"]
+lig_puan_tablolari = sistem["lig_puan_tablolari"]
+lig_iy_paylari = sistem["lig_iy_paylari"]
 avrupa_havuzu = set(avrupa_takim_indeksi.keys())
 
 aktif_ml_sayisi = sum(1 for m in meta_modeller.values() if m.aktif)
@@ -803,11 +878,12 @@ with st.sidebar:
 # ==========================================================
 # ANA SEKMELER
 # ==========================================================
-sekme1, sekme2, sekme3, sekme4 = st.tabs([
+sekme1, sekme2, sekme3, sekme4, sekme5 = st.tabs([
     "🔥 Canlı Bülten & Fırsatlar",
     "🧮 Manuel İddaa Hesaplayıcı",
-    "🎬 Tahmin Karnesi & Animasyon",
-    "📊 Güç Endeksi & Auto-ML",
+    "🎬 Tahmin Karnesi & Kalibrasyon",
+    "📊 Güç Endeksi, Puan Durumu & Auto-ML",
+    "🧪 Risk Laboratuvarı & Bahis Defteri",
 ])
 
 # ----------------------------------------------------------
@@ -886,6 +962,8 @@ with sekme1:
                 sakatlik_haritasi=sakatlik_haritasi or None,
                 oran_hareketi=hareket,
                 meta_model=mm_lig,
+                puan_tablosu=lig_puan_tablolari.get(kod) if ayar["tip"] == "lig" else None,
+                iy_gol_payi=lig_iy_paylari.get(kod, (0.44, 0.43)),
             )
             karar = res["karar"]
             top_skor_str = " | ".join(f"{s} (%{p:.0f})" for s, p in res["top3_skor"])
@@ -1138,6 +1216,8 @@ with sekme2:
                         manuel_ev_etki_pct=float(manuel_ev_etki),
                         manuel_dep_etki_pct=float(manuel_dep_etki),
                         meta_model=meta_modeller.get(secili_org) if (ml_meta_kullan and ayar_m["tip"] == "lig") else None,
+                        puan_tablosu=lig_puan_tablolari.get(secili_org) if ayar_m["tip"] == "lig" else None,
+                        iy_gol_payi=lig_iy_paylari.get(secili_org, (0.44, 0.43)),
                     )
 
                     if res.get("ms_marj_pct") is not None:
@@ -1223,6 +1303,97 @@ with sekme2:
                             unsafe_allow_html=True,
                         )
 
+                    # ---- PAKET 1 & 2: AÇIKLANABİLİRLİK, ISI HARİTASI, GENİŞ PİYASALAR, H2H & MOTİVASYON ----
+                    st.markdown("<br>", unsafe_allow_html=True)
+                    det_c1, det_c2 = st.columns([1.15, 1.0])
+                    with det_c1:
+                        aciklama = aciklanabilirlik_parcala(res)
+                        st.markdown("##### 🔍 Neden Bu Tahmin? (Katman Parçalaması)")
+                        st.dataframe(pd.DataFrame(aciklama["katmanlar"]), width="stretch", hide_index=True)
+                        for madde in aciklama["nedenler"]:
+                            st.markdown(f"- {madde}")
+                    with det_c2:
+                        gp = res["genis_piyasalar"]
+                        st.markdown(skor_heatmap_html(gp["skor_heatmap"], ev_sec, dep_sec), unsafe_allow_html=True)
+
+                    with st.expander("📐 Genişletilmiş Piyasalar: Asya Handikap, 1.5/3.5 Alt-Üst, İlk Yarı, Korner & Kart", expanded=True):
+                        gp = res["genis_piyasalar"]
+                        p_col1, p_col2, p_col3 = st.columns(3)
+                        with p_col1:
+                            st.markdown("**⚖️ Asya Handikap (Adil Oranlar)**")
+                            ah_df = pd.DataFrame([
+                                {
+                                    "Çizgi (Ev)": f"{x['handikap']:+.2f}" if x["handikap"] != 0 else "0.00 (DNB)",
+                                    "Ev %": f"%{x['ev_efektif_p']*100:.1f}",
+                                    "Ev Adil": x["ev_adil"],
+                                    "Dep Adil": x["dep_adil"],
+                                    "İade %": f"%{x['iade']*100:.0f}",
+                                }
+                                for x in gp["asya_handikap"]
+                                if x["handikap"] in (-1.5, -1.0, -0.5, 0.0, 0.5, 1.0, 1.5)
+                            ])
+                            st.dataframe(ah_df, width="stretch", hide_index=True)
+                        with p_col2:
+                            st.markdown("**🎯 Ek Alt/Üst & Takım Golleri**")
+                            ek_rows = [
+                                {"Piyasa": k_ad, "Olasılık": f"%{v['p']*100:.1f}", "Adil Oran": v["adil"]}
+                                for k_ad, v in {**gp["alt_ust"], **gp["takim_gol"]}.items()
+                            ]
+                            st.dataframe(pd.DataFrame(ek_rows), width="stretch", hide_index=True)
+                        with p_col3:
+                            iy = gp["ilk_yari"]
+                            st.markdown("**⏱️ İlk Yarı (İY) & Korner/Kart**")
+                            iy_rows = [
+                                {"Piyasa": "İY 1", "Olasılık": f"%{iy['iy_1']*100:.1f}", "Adil Oran": iy["iy_1_adil"]},
+                                {"Piyasa": "İY X", "Olasılık": f"%{iy['iy_x']*100:.1f}", "Adil Oran": iy["iy_x_adil"]},
+                                {"Piyasa": "İY 2", "Olasılık": f"%{iy['iy_2']*100:.1f}", "Adil Oran": iy["iy_2_adil"]},
+                                {"Piyasa": "İY 0.5 ÜST", "Olasılık": f"%{iy['iy_05_ust']*100:.1f}", "Adil Oran": iy["iy_05_adil"]},
+                                {"Piyasa": "İY 1.5 ÜST", "Olasılık": f"%{iy['iy_15_ust']*100:.1f}", "Adil Oran": iy["iy_15_adil"]},
+                            ]
+                            if ayar_m["tip"] == "lig" and secili_org in lig_verileri:
+                                kk = korner_ve_kart_tahmini(lig_verileri[secili_org], ev_sec, dep_sec)
+                                if kk.get("korner_mevcut"):
+                                    iy_rows.append({
+                                        "Piyasa": f"Korner 9.5 ÜST (Bek: {kk['bek_toplam_korner']})",
+                                        "Olasılık": f"%{kk['korner_95_ust']*100:.1f}",
+                                        "Adil Oran": kk["korner_95_adil"],
+                                    })
+                                if kk.get("kart_mevcut"):
+                                    iy_rows.append({
+                                        "Piyasa": f"Kart 3.5 ÜST (Bek: {kk['bek_toplam_kart']})",
+                                        "Olasılık": f"%{kk['kart_35_ust']*100:.1f}",
+                                        "Adil Oran": kk["kart_35_adil"],
+                                    })
+                            st.dataframe(pd.DataFrame(iy_rows), width="stretch", hide_index=True)
+
+                    if ayar_m["tip"] == "lig" and secili_org in lig_verileri:
+                        mot = res.get("motivasyon", {})
+                        h2h = h2h_analizi(lig_verileri[secili_org], ev_sec, dep_sec)
+                        hm1, hm2 = st.columns(2)
+                        with hm1:
+                            if mot.get("mevcut"):
+                                st.markdown(
+                                    f'<div class="market-box">'
+                                    f'<div style="font-size:0.82rem;color:#94a3b8;font-weight:700;margin-bottom:8px;">🏆 PUAN DURUMU &amp; MOTİVASYON (Sezon %{mot["sezon_ilerleyis_pct"]:.0f})</div>'
+                                    f'<div style="margin-bottom:6px;"><b>{html.escape(ev_sec)}</b>: #{mot["ev_sira"]} ({mot["ev_puan"]} puan) — {html.escape(mot["ev_durum"])}</div>'
+                                    f'<div><b>{html.escape(dep_sec)}</b>: #{mot["dep_sira"]} ({mot["dep_puan"]} puan) — {html.escape(mot["dep_durum"])}</div>'
+                                    f'</div>',
+                                    unsafe_allow_html=True,
+                                )
+                        with hm2:
+                            if h2h.get("mac_sayisi", 0) > 0:
+                                son_h2h_str = " &nbsp;|&nbsp; ".join(
+                                    f'{html.escape(x["mac"])}' for x in h2h["son_maclar"][:3]
+                                )
+                                st.markdown(
+                                    f'<div class="market-box">'
+                                    f'<div style="font-size:0.82rem;color:#94a3b8;font-weight:700;margin-bottom:8px;">⚔️ KAFA KAFAYA (H2H — Son {h2h["mac_sayisi"]} Maç)</div>'
+                                    f'<div style="margin-bottom:6px;">Galibiyet: <b>{h2h["ev_galibiyet"]}G - {h2h["beraberlik"]}B - {h2h["dep_galibiyet"]}M</b> &nbsp;|&nbsp; Ort. Gol: <b>{h2h["ort_gol"]}</b> &nbsp;|&nbsp; 2.5 Üst: <b>%{h2h["ust25_pct"]:.0f}</b> &nbsp;|&nbsp; KG Var: <b>%{h2h["kg_var_pct"]:.0f}</b></div>'
+                                    f'<div style="font-size:0.78rem;color:#cbd5e1;">{son_h2h_str}</div>'
+                                    f'</div>',
+                                    unsafe_allow_html=True,
+                                )
+
 
 # ----------------------------------------------------------
 # SEKME 3: ANİMASYONLU GERÇEK WALK-FORWARD TAHMİN KARNESİ
@@ -1296,6 +1467,27 @@ with sekme3:
                     hide_index=True,
                 )
 
+            st.divider()
+            st.markdown("#### 📐 Model Kalibrasyon Eğrisi & Oran Bandı Kârlılık Analizi")
+            kc1, kc2 = st.columns(2)
+            with kc1:
+                kal_tablo, ece_val = cached_kalibrasyon(karne_lig, lig_verileri[karne_lig], mac_sayisi=max(80, karne_pencere))
+                if kal_tablo:
+                    ece_txt = f"ECE (Beklenen Kalibrasyon Hatası): **%{ece_val:.2f}** *(düşük iyidir)*" if ece_val is not None else ""
+                    st.caption(f"Modelin olasılık güvenilirliği — {ece_txt}")
+                    df_kal = pd.DataFrame(kal_tablo)
+                    st.dataframe(df_kal, width="stretch", hide_index=True)
+                    st.line_chart(df_kal.set_index("Olasılık Dilimi")[["Model Tahmini (%)", "Gerçekleşen (%)"]])
+            with kc2:
+                bant_tablo, piyasa_tablo = oran_bandi_analizi(kayitlar)
+                st.caption("Hangi oran bandı ve piyasa kâr/zarar üretiyor?")
+                if bant_tablo:
+                    st.markdown("**Oran Bandına Göre Kârlılık**")
+                    st.dataframe(pd.DataFrame(bant_tablo), width="stretch", hide_index=True)
+                if piyasa_tablo:
+                    st.markdown("**Piyasa Türüne Göre Kârlılık**")
+                    st.dataframe(pd.DataFrame(piyasa_tablo), width="stretch", hide_index=True)
+
 
 # ----------------------------------------------------------
 # SEKME 4: GÜÇ ENDEKSİ & AUTO-ML KALİBRASYON GEÇMİŞİ
@@ -1359,6 +1551,11 @@ with sekme4:
         df_guc = pd.DataFrame(guc_list).sort_values("Net Güç Endeksi", ascending=False)
         st.dataframe(df_guc, width="stretch", hide_index=True)
         st.bar_chart(df_guc.set_index("Takım")["Net Güç Endeksi"])
+
+        p_tablo = lig_puan_tablolari.get(guc_secim)
+        if p_tablo is not None and not p_tablo.empty:
+            st.markdown(f"#### 🏆 {TUM_VERI_LIGLERI[guc_secim]} Güncel Puan Durumu")
+            st.dataframe(p_tablo, width="stretch", hide_index=True)
 
     st.divider()
     st.markdown("#### 🧠 Auto-ML Haftalık Kalibrasyon Durumu & Piyasa Benchmark")
@@ -1441,6 +1638,159 @@ with sekme4:
     if gecmis:
         st.markdown("**Haftalık Öğrenme Geçmişi**")
         st.json(gecmis[-5:])
+
+
+# ----------------------------------------------------------
+# SEKME 5: RİSK LABORATUVARI, KOMBİNE EV & KİŞİSEL BAHİS DEFTERİ
+# ----------------------------------------------------------
+with sekme5:
+    st.markdown("#### 🎲 Monte Carlo Kasa & Batma Riski Simülatörü")
+    st.caption(
+        "Seçtiğiniz ortalama oran, beklenen avantaj (Value/Edge) ve bahis yüzdesiyle 5.000 paralel senaryoda "
+        "kasa büyüme aralığını ve maksimum düşüş (drawdown) riskini görün."
+    )
+    mc1, mc2, mc3, mc4 = st.columns(4)
+    mc_bahis_sayisi = mc1.slider("Toplam Bahis Sayısı", min_value=50, max_value=500, value=200, step=25)
+    mc_ort_oran = mc2.number_input("Ortalama Oran", min_value=1.20, max_value=5.00, value=1.95, step=0.05)
+    mc_edge = mc3.slider("Beklenen Value / Edge (%)", min_value=-5.0, max_value=12.0, value=4.0, step=0.5)
+    mc_stake_pct = mc4.slider("Bahis Başına Kasa (%)", min_value=0.5, max_value=5.0, value=2.0, step=0.5)
+
+    mc_res = monte_carlo_simulasyon(
+        baslangic_kasa=kasa,
+        bahis_sayisi=mc_bahis_sayisi,
+        ort_oran=mc_ort_oran,
+        beklenen_edge_pct=mc_edge,
+        bahis_kasa_orani=mc_stake_pct / 100.0,
+    )
+    mk1, mk2, mk3, mk4 = st.columns(4)
+    med_cls = "kpi-val-green" if mc_res["medyan_kasa"] >= kasa else "kpi-val-red"
+    mk1.markdown(
+        f'<div class="kpi-card"><div class="kpi-label">Medyan Son Kasa (%50)</div><div class="kpi-val {med_cls}">{mc_res["medyan_kasa"]:.0f} ₺</div><div class="kpi-sub">İyi %95: {mc_res["en_iyi_95_kasa"]:.0f} ₺</div></div>',
+        unsafe_allow_html=True,
+    )
+    mk2.markdown(
+        f'<div class="kpi-card"><div class="kpi-label">Kârda Bitirme Olasılığı</div><div class="kpi-val">{mc_res["kar_olasiligi_pct"]:.1f}%</div><div class="kpi-sub">Gereken isabet: %{mc_res["gercek_kazanma_olasiligi_pct"]:.1f}</div></div>',
+        unsafe_allow_html=True,
+    )
+    mk3.markdown(
+        f'<div class="kpi-card"><div class="kpi-label">En Kötü %5 Senaryo</div><div class="kpi-val kpi-val-red">{mc_res["en_kotu_5_kasa"]:.0f} ₺</div><div class="kpi-sub">Ort. Max DD: -%{mc_res["ort_max_dd_pct"]:.1f}</div></div>',
+        unsafe_allow_html=True,
+    )
+    mk4.markdown(
+        f'<div class="kpi-card"><div class="kpi-label">%30+ Düşüş Riski</div><div class="kpi-val kpi-val-red">{mc_res["dd30_risk_pct"]:.1f}%</div><div class="kpi-sub">Batma (<%25 kasa): %{mc_res["batma_risk_pct"]:.2f}</div></div>',
+        unsafe_allow_html=True,
+    )
+    st.line_chart(mc_res["egri_df"].set_index("Adım"))
+
+    st.divider()
+    st.markdown("#### 🧾 Kombine / Kupon EV & Bileşik Marj Hesaplayıcı")
+    st.caption("Kombine kuponda büro marjının nasıl katlandığını ve gerçek Beklenen Değeri (EV) ölçün.")
+    bacak_sayisi = st.slider("Kombine Maç Sayısı", min_value=2, max_value=5, value=3, step=1)
+    bacaklar: list[dict[str, Any]] = []
+    for i in range(bacak_sayisi):
+        bc1, bc2, bc3 = st.columns(3)
+        b_oran = bc1.number_input(f"Maç {i+1} Büro Oranı", min_value=1.05, max_value=15.0, value=1.80, step=0.05, key=f"k_o_{i}")
+        b_olas = bc2.slider(f"Maç {i+1} Model Olasılığı (%)", min_value=10, max_value=90, value=58, step=1, key=f"k_p_{i}")
+        b_marj = bc3.number_input(f"Maç {i+1} Büro Marjı (%)", min_value=0.0, max_value=25.0, value=8.0, step=0.5, key=f"k_m_{i}")
+        bacaklar.append({"oran": b_oran, "olasilik": b_olas / 100.0, "marj_pct": b_marj})
+
+    k_res = kombine_ev_hesapla(bacaklar, kasa=kasa)
+    ev_cls = "kpi-val-green" if k_res["ev_pct"] >= 4.0 else ("kpi-val-red" if k_res["ev_pct"] < 0 else "")
+    kc_1, kc_2, kc_3, kc_4 = st.columns(4)
+    kc_1.markdown(
+        f'<div class="kpi-card"><div class="kpi-label">Kombine Oran / Adil</div><div class="kpi-val">{k_res["toplam_oran"]:.2f}</div><div class="kpi-sub">Adil: {k_res["adil_oran"]:.2f} (%{k_res["kazanma_olasiligi_pct"]:.1f})</div></div>',
+        unsafe_allow_html=True,
+    )
+    kc_2.markdown(
+        f'<div class="kpi-card"><div class="kpi-label">Kombine Beklenen Değer (EV)</div><div class="kpi-val {ev_cls}">{k_res["ev_pct"]:+.2f}%</div><div class="kpi-sub">{k_res["karar"]}</div></div>',
+        unsafe_allow_html=True,
+    )
+    kc_3.markdown(
+        f'<div class="kpi-card"><div class="kpi-label">Bileşik Büro Marjı</div><div class="kpi-val kpi-val-red">%{k_res["bilesik_marj_pct"]:.1f}</div><div class="kpi-sub">{bacak_sayisi} maçta katlanan komisyon</div></div>',
+        unsafe_allow_html=True,
+    )
+    kc_4.markdown(
+        f'<div class="kpi-card"><div class="kpi-label">Önerilen Maks. Kelly</div><div class="kpi-val">{k_res["kelly_tl"]:.0f} ₺</div><div class="kpi-sub">Kombine tavanı: %1.5 kasa</div></div>',
+        unsafe_allow_html=True,
+    )
+
+    st.divider()
+    st.markdown("#### 📒 Kişisel Kasa & Bahis Defteri (Gerçek ROI & CLV Takibi)")
+    st.caption("Kendi oynadığınız bahisleri kaydedin, sonuçlandırın ve kapanış oranıyla gerçek CLV performansınızı izleyin.")
+
+    if "bahis_defteri" not in st.session_state:
+        st.session_state["bahis_defteri"] = bahis_defteri_yukle()
+
+    defter: list[dict[str, Any]] = st.session_state["bahis_defteri"]
+
+    with st.form("yeni_bahis_form", clear_on_submit=True):
+        f1, f2, f3, f4, f5, f6 = st.columns([2.2, 1.2, 1.0, 1.0, 1.0, 1.1])
+        f_mac = f1.text_input("Maç", placeholder="Örn: Arsenal - Chelsea")
+        f_secim = f2.text_input("Seçim", placeholder="MS 1 / 2.5 ÜST")
+        f_oran = f3.number_input("Oynanan Oran", min_value=1.01, value=1.95, step=0.05)
+        f_kapanis = f4.number_input("Kapanış Oranı (Ops.)", min_value=0.0, value=0.0, step=0.05)
+        f_bahis = f5.number_input("Bahis (₺)", min_value=1.0, value=25.0, step=5.0)
+        f_durum = f6.selectbox("Durum", ["BEKLIYOR", "TUTTU", "TUTMADI", "IADE"])
+        ekle_btn = st.form_submit_button("➕ Deftere Kaydet", type="primary")
+        if ekle_btn and f_mac.strip() and f_secim.strip():
+            defter.append({
+                "tarih": pd.Timestamp.today().strftime("%Y-%m-%d"),
+                "mac": f_mac.strip(),
+                "secim": f_secim.strip(),
+                "oran": round(float(f_oran), 2),
+                "kapanis_oran": round(float(f_kapanis), 2) if f_kapanis > 1.0 else None,
+                "bahis": round(float(f_bahis), 1),
+                "durum": f_durum,
+            })
+            bahis_defteri_kaydet(defter)
+            st.rerun()
+
+    ozet_d = bahis_defteri_ozeti(defter, baslangic_kasa=kasa)
+    dk1, dk2, dk3, dk4 = st.columns(4)
+    d_y_cls = "kpi-val-green" if ozet_d["yield_pct"] >= 0 else "kpi-val-red"
+    dk1.markdown(
+        f'<div class="kpi-card"><div class="kpi-label">Güncel Gerçek Kasa</div><div class="kpi-val">{ozet_d["guncel_kasa"]:.1f} ₺</div><div class="kpi-sub">Net: {ozet_d["net_kar"]:+.1f} ₺ (ROI {ozet_d["roi_pct"]:+.1f}%)</div></div>',
+        unsafe_allow_html=True,
+    )
+    dk2.markdown(
+        f'<div class="kpi-card"><div class="kpi-label">Gerçek Yield</div><div class="kpi-val {d_y_cls}">{ozet_d["yield_pct"]:+.2f}%</div><div class="kpi-sub">Toplam Ciro: {ozet_d["ciro"]:.0f} ₺</div></div>',
+        unsafe_allow_html=True,
+    )
+    dk3.markdown(
+        f'<div class="kpi-card"><div class="kpi-label">İsabet (Tutan / Tutmaz)</div><div class="kpi-val">%{ozet_d["isabet_pct"]:.1f}</div><div class="kpi-sub">{ozet_d["tutan"]}G / {ozet_d["tutmaz"]}M / {ozet_d["bekleyen"]} Bekleyen</div></div>',
+        unsafe_allow_html=True,
+    )
+    d_clv = ozet_d["ort_clv_pct"]
+    d_clv_txt = f"{d_clv:+.2f}%" if d_clv is not None else "-"
+    dk4.markdown(
+        f'<div class="kpi-card"><div class="kpi-label">Gerçek Ort. CLV</div><div class="kpi-val">{d_clv_txt}</div><div class="kpi-sub">Oynanan / Kapanış Oranı</div></div>',
+        unsafe_allow_html=True,
+    )
+
+    if defter:
+        df_def = pd.DataFrame(defter)
+        st.dataframe(df_def, width="stretch", hide_index=True)
+
+        duz_c1, duz_c2, duz_c3, duz_c4 = st.columns([2, 1.2, 1, 1])
+        sec_idx = duz_c1.selectbox(
+            "Kayıt Güncelle / Sil",
+            options=list(range(len(defter))),
+            format_func=lambda i: f"#{i+1} {defter[i]['tarih']} — {defter[i]['mac']} ({defter[i]['secim']} @{defter[i]['oran']}) [{defter[i]['durum']}]",
+        )
+        yeni_durum = duz_c2.selectbox("Yeni Durum", ["TUTTU", "TUTMADI", "IADE", "BEKLIYOR"], key="def_yeni_d")
+        if duz_c3.button("✅ Güncelle", width="stretch"):
+            defter[sec_idx]["durum"] = yeni_durum
+            bahis_defteri_kaydet(defter)
+            st.rerun()
+        if duz_c4.button("🗑️ Sil", width="stretch"):
+            defter.pop(sec_idx)
+            bahis_defteri_kaydet(defter)
+            st.rerun()
+
+        csv_data = df_def.to_csv(index=False).encode("utf-8-sig")
+        st.download_button("⬇️ Defteri CSV Olarak İndir", data=csv_data, file_name="quantbet_bahis_defteri.csv", mime="text/csv")
+    else:
+        st.info("Defterde henüz kayıtlı bahis yok. Yukarıdaki formdan ilk kaydınızı ekleyebilirsiniz.")
 
 st.markdown(
     '<div class="disclaimer-bar">'
